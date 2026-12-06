@@ -29,6 +29,12 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
+        Application.SetColorMode(BindingStore.LoadTheme() switch
+        {
+            true => SystemColorMode.Dark,
+            false => SystemColorMode.Classic,
+            null => SystemColorMode.System
+        });
         using var window = new MainWindow();
         using var engine = new MacroEngine(new WindowsInput(), window.ReportError);
         try

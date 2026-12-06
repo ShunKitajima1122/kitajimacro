@@ -475,6 +475,8 @@ class MainWindow(Gtk.ApplicationWindow):
         footer.add(button("エクスポート", self.export_file))
         footer.add(button("インポート", self.import_file))
         footer.add(button("ショートカット設定", self.edit_shortcuts))
+        self.theme_toggle = button(self.theme_toggle_text(), self.toggle_theme)
+        footer.add(self.theme_toggle)
         footer.add(button("入力デバイスを再接続", app.connect_devices))
         outer.add(footer)
         self.shortcut_summary = label("")
@@ -486,6 +488,13 @@ class MainWindow(Gtk.ApplicationWindow):
         outer.add(self.notice)
         self.render()
         self.update_state()
+
+    def theme_toggle_text(self):
+        return "ライトモード" if self.app.is_dark() else "ダークモード"
+
+    def toggle_theme(self):
+        self.app.toggle_theme()
+        self.theme_toggle.set_label(self.theme_toggle_text())
 
     def update_shortcut_summary(self):
         shortcuts = self.app.engine.shortcuts

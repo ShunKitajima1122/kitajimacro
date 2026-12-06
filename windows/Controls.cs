@@ -1,34 +1,115 @@
+using System.Runtime.InteropServices;
+
 namespace KeyMacro;
 
 internal static class Ui
 {
-    internal static readonly Color Background = Color.FromArgb(246, 248, 252);
-    internal static readonly Color Ink = Color.FromArgb(24, 34, 56);
-    internal static readonly Color Muted = Color.FromArgb(78, 91, 113);
-    internal static readonly Color Accent = Color.FromArgb(42, 74, 171);
+    internal static bool Dark => Application.IsDarkModeEnabled;
+    internal static Color Background => Dark ? Color.FromArgb(26, 30, 39) : Color.FromArgb(246, 248, 252);
+    internal static Color Ink => Dark ? Color.FromArgb(231, 236, 246) : Color.FromArgb(24, 34, 56);
+    internal static Color Muted => Dark ? Color.FromArgb(169, 181, 202) : Color.FromArgb(78, 91, 113);
+    internal static Color Error => Dark ? Color.LightSalmon : Color.Firebrick;
+    internal static Color Success => Dark ? Color.FromArgb(114, 221, 178) : Color.FromArgb(0, 108, 75);
+    private static Color Accent => Dark ? Color.FromArgb(55, 87, 179) : Color.FromArgb(42, 74, 171);
+    private static Color Surface => Dark ? Color.FromArgb(35, 41, 54) : Color.White;
+    private static Color Border => Dark ? Color.FromArgb(76, 89, 113) : Color.FromArgb(205, 214, 229);
+    private static Color Selected => Dark ? Color.FromArgb(53, 74, 118) : Color.FromArgb(218, 230, 255);
+
+    private sealed class StyledButton(bool primary) : Button
+    {
+        public void ApplyColors()
+        {
+            BackColor = primary ? Accent : Surface;
+            ForeColor = primary ? Color.White : Ink;
+            FlatAppearance.BorderColor = primary ? Accent : Border;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (Enabled || !Dark)
+            {
+                base.OnPaint(e);
+                return;
+            }
+
+            // Flat buttons otherwise draw disabled text with a low-contrast dark shade.
+            e.Graphics.Clear(Surface);
+            using var border = new Pen(Border);
+            e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+        }
+    }
+
+    private sealed class StyledLabel(bool muted) : Label
+    {
+        public void ApplyColors() => ForeColor = muted ? Muted : Ink;
+    }
     internal static readonly Font Body = new("Yu Gothic UI", 10F);
     internal static readonly Font Bold = new("Yu Gothic UI", 10F, FontStyle.Bold);
     internal static readonly Font Title = new("Yu Gothic UI", 23F, FontStyle.Bold);
 
     internal static Button Button(string text, EventHandler click, bool primary = false)
     {
-        var button = new Button
+        var button = new StyledButton(primary)
         {
             Text = text, AutoSize = true, MinimumSize = new Size(68, 34),
             Padding = new Padding(10, 0, 10, 0), Margin = new Padding(0, 0, 8, 0),
-            FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false,
-            BackColor = primary ? Accent : Color.White, ForeColor = primary ? Color.White : Ink
+            FlatStyle = FlatStyle.Flat, UseVisualStyleBackColor = false
         };
-        button.FlatAppearance.BorderColor = primary ? Accent : Color.FromArgb(205, 214, 229);
+        button.ApplyColors();
         button.Click += click;
         return button;
     }
 
-    internal static Label Label(string text, Font? font = null, Color? color = null) => new()
+    internal static Label Label(string text, Font? font = null, bool muted = false)
     {
-        Text = text, Font = font ?? Body, ForeColor = color ?? Ink,
-        AutoSize = true, Margin = new Padding(0, 4, 8, 4), Anchor = AnchorStyles.Left
-    };
+        var label = new StyledLabel(muted)
+        {
+            Text = text, Font = font ?? Body,
+            AutoSize = true, Margin = new Padding(0, 4, 8, 4), Anchor = AnchorStyles.Left
+        };
+        label.ApplyColors();
+        return label;
+    }
+
+    internal static void ApplyTheme(Control control)
+    {
+        switch (control)
+        {
+            case Form form:
+                form.BackColor = Background;
+                form.ForeColor = Ink;
+                if (form.IsHandleCreated)
+                {
+                    const int UseImmersiveDarkMode = 20;
+                    int dark = Dark ? 1 : 0;
+                    DwmSetWindowAttribute(form.Handle, UseImmersiveDarkMode, in dark, sizeof(int));
+                }
+                break;
+            case StyledButton button:
+                button.ApplyColors();
+                break;
+            case StyledLabel label:
+                label.ApplyColors();
+                break;
+            case RadioButton { Appearance: Appearance.Button } radio:
+                radio.BackColor = Surface;
+                radio.ForeColor = Ink;
+                radio.FlatAppearance.BorderColor = Border;
+                radio.FlatAppearance.CheckedBackColor = Selected;
+                break;
+            case DataGridView grid:
+                ApplyGridColors(grid);
+                break;
+        }
+        foreach (Control child in control.Controls)
+            ApplyTheme(child);
+        control.Invalidate();
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, in int value, int size);
 
     internal static FlowLayoutPanel Row(params Control[] children)
     {
@@ -102,22 +183,35 @@ internal static class Ui
         Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 3, 0, 3)
     };
 
-    internal static DataGridView Grid() => new()
+    internal static DataGridView Grid()
     {
-        Dock = DockStyle.Fill, BackgroundColor = Color.White, BorderStyle = BorderStyle.FixedSingle,
-        AutoGenerateColumns = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
-        AllowUserToResizeRows = false, ReadOnly = true, MultiSelect = false, RowHeadersVisible = false,
-        SelectionMode = DataGridViewSelectionMode.FullRowSelect,
-        AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, ColumnHeadersHeight = 36,
-        RowTemplate = { Height = 33 }, GridColor = Color.FromArgb(227, 231, 241),
-        EnableHeadersVisualStyles = false, ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
-        ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle { BackColor = Color.FromArgb(235, 240, 249), ForeColor = Ink, Font = Bold },
-        DefaultCellStyle = new DataGridViewCellStyle
+        var grid = new DataGridView
         {
-            BackColor = Color.White, ForeColor = Ink, SelectionBackColor = Color.FromArgb(218, 230, 255),
-            SelectionForeColor = Ink, Padding = new Padding(7, 0, 5, 0)
-        }
-    };
+            Dock = DockStyle.Fill, BorderStyle = BorderStyle.FixedSingle,
+            AutoGenerateColumns = false, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+            AllowUserToResizeRows = false, ReadOnly = true, MultiSelect = false, RowHeadersVisible = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, ColumnHeadersHeight = 36,
+            RowTemplate = { Height = 33 },
+            EnableHeadersVisualStyles = false, ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.Single,
+            ColumnHeadersDefaultCellStyle = new DataGridViewCellStyle { Font = Bold },
+            DefaultCellStyle = new DataGridViewCellStyle { Padding = new Padding(7, 0, 5, 0) }
+        };
+        ApplyGridColors(grid);
+        return grid;
+    }
+
+    private static void ApplyGridColors(DataGridView grid)
+    {
+        grid.BackgroundColor = Surface;
+        grid.GridColor = Dark ? Color.FromArgb(53, 62, 79) : Color.FromArgb(227, 231, 241);
+        grid.ColumnHeadersDefaultCellStyle.BackColor = Dark ? Color.FromArgb(43, 52, 70) : Color.FromArgb(235, 240, 249);
+        grid.ColumnHeadersDefaultCellStyle.ForeColor = Ink;
+        grid.DefaultCellStyle.BackColor = Surface;
+        grid.DefaultCellStyle.ForeColor = Ink;
+        grid.DefaultCellStyle.SelectionBackColor = Selected;
+        grid.DefaultCellStyle.SelectionForeColor = Ink;
+    }
 
     internal static void AddColumn(this DataGridView grid, string title, float weight)
     {

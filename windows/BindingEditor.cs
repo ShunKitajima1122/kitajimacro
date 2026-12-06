@@ -9,7 +9,7 @@ internal sealed class BindingEditor : Form
     private readonly ComboBox _behavior = Ui.Combo();
     private readonly TableLayoutPanel _outputField;
     private readonly Label _outputLabel = Ui.Label("変換先");
-    private readonly Label _shiftHelp = Ui.Label("この入力を押している間だけSKレイヤーに切り替わります。", color: Ui.Muted);
+    private readonly Label _shiftHelp = Ui.Label("この入力を押している間だけSKレイヤーに切り替わります。", muted: true);
     private readonly TableLayoutPanel _sequence = new() { Dock = DockStyle.Fill, ColumnCount = 1, Margin = Padding.Empty };
     private enum SequenceMode { Once, UntilStopped, Count, WhileHeld }
 

@@ -81,6 +81,10 @@ class Application(Gtk.Application):
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
+        self.gtk_settings = Gtk.Settings.get_default()
+        dark = self.store.load_theme()
+        if dark is not None:
+            self.apply_theme(dark)
         Gtk.Window.set_default_icon_from_file(str(self.icon))
         self.hold()
         output = LinuxOutput()
@@ -95,6 +99,25 @@ class Application(Gtk.Application):
         self.watch_session()
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.request_exit)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.request_exit)
+
+    def is_dark(self):
+        name = self.gtk_settings.get_property("gtk-theme-name")
+        return (self.gtk_settings.get_property("gtk-application-prefer-dark-theme")
+                or name.casefold().endswith("-dark"))
+
+    def apply_theme(self, dark):
+        # Adwaita ships with both variants, even when the desktop theme has only one.
+        self.gtk_settings.set_property("gtk-theme-name", "Adwaita")
+        self.gtk_settings.set_property("gtk-application-prefer-dark-theme", dark)
+
+    def toggle_theme(self):
+        dark = not self.is_dark()
+        try:
+            self.store.save_theme(dark)
+        except OSError as error:
+            self.report(f"表示モードを保存できませんでした。 {error}")
+            return
+        self.apply_theme(dark)
 
     def do_command_line(self, invocation):
         arguments = invocation.get_arguments()[1:]

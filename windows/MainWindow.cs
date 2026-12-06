@@ -3,10 +3,11 @@ namespace KeyMacro;
 internal sealed class MainWindow : Form
 {
     private readonly Button _toggle;
+    private readonly Button _themeToggle;
     private readonly Label _state = Ui.Label("停止中", Ui.Bold);
-    private readonly Label _layerState = Ui.Label("", color: Ui.Muted);
-    private readonly Label _shortcutSummary = Ui.Label("", color: Ui.Muted);
-    private readonly Label _notice = Ui.Label("", color: Ui.Muted);
+    private readonly Label _layerState = Ui.Label("", muted: true);
+    private readonly Label _shortcutSummary = Ui.Label("", muted: true);
+    private readonly Label _notice = Ui.Label("", muted: true);
     private readonly DataGridView _grid = Ui.Grid();
     private readonly Button _edit;
     private readonly Button _delete;
@@ -44,7 +45,7 @@ internal sealed class MainWindow : Form
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var title = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
         title.Controls.Add(Ui.Label(Program.AppName, Ui.Title));
-        title.Controls.Add(Ui.Label("キーとマウスの割り当て", color: Ui.Muted));
+        title.Controls.Add(Ui.Label("キーとマウスの割り当て", muted: true));
         header.Controls.Add(title, 0, 0);
         _toggle = Ui.Button("有効にする", (_, _) => _engine?.Toggle(), primary: true);
         _toggle.Anchor = AnchorStyles.Right;
@@ -80,7 +81,8 @@ internal sealed class MainWindow : Form
         layout.Controls.Add(_grid, 0, 3);
         var exchange = Ui.Row(
             Ui.Button("エクスポート", (_, _) => ExportBindings()), Ui.Button("インポート", (_, _) => ImportBindings()),
-            Ui.Button("ショートカット設定", (_, _) => EditShortcuts()));
+            Ui.Button("ショートカット設定", (_, _) => EditShortcuts()),
+            _themeToggle = Ui.Button(ThemeToggleText(), (_, _) => ToggleTheme()));
         exchange.Margin = new Padding(0, 8, 0, 0);
         layout.Controls.Add(exchange, 0, 4);
         layout.Controls.Add(_shortcutSummary, 0, 5);
@@ -88,7 +90,30 @@ internal sealed class MainWindow : Form
             Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal - _shortcutSummary.Margin.Horizontal), 0);
         UpdateShortcutSummary(ShortcutKeys.Defaults);
         layout.Controls.Add(_notice, 0, 6);
+        Ui.ApplyTheme(this);
         RefreshGrid();
+    }
+
+    private static string ThemeToggleText() => Ui.Dark ? "ライトモード" : "ダークモード";
+
+    private void ToggleTheme()
+    {
+        bool dark = !Ui.Dark;
+        bool wasError = _notice.ForeColor == Ui.Error;
+        try
+        {
+            BindingStore.SaveTheme(dark);
+            Application.SetColorMode(dark ? SystemColorMode.Dark : SystemColorMode.Classic);
+            Ui.ApplyTheme(this);
+            _themeToggle.Text = ThemeToggleText();
+            RefreshState();
+            if (wasError)
+                _notice.ForeColor = Ui.Error;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            ReportError("表示モードを保存できませんでした。 " + error.Message);
+        }
     }
 
     public void Attach(MacroEngine engine)
@@ -151,8 +176,6 @@ internal sealed class MainWindow : Form
             TextAlign = ContentAlignment.MiddleCenter, Margin = new Padding(0, 0, 8, 0),
             FlatStyle = FlatStyle.Flat, Checked = layer == Layer.Normal
         };
-        button.FlatAppearance.BorderColor = Color.FromArgb(205, 214, 229);
-        button.FlatAppearance.CheckedBackColor = Color.FromArgb(218, 230, 255);
         button.CheckedChanged += (_, _) =>
         {
             if (!button.Checked || _layer == layer)
@@ -378,7 +401,7 @@ internal sealed class MainWindow : Form
         var (enabled, shift) = _engine.State;
         _toggle.Text = enabled ? "停止する" : "有効にする";
         _state.Text = enabled ? "● 有効" : "○ 停止中";
-        _state.ForeColor = enabled ? Color.FromArgb(0, 108, 75) : Ui.Muted;
+        _state.ForeColor = enabled ? Ui.Success : Ui.Muted;
         _layerState.Text = enabled ? (shift ? "SKレイヤーで動作中" : "設定画面の外で通常レイヤーが動作します") : "";
     }
 
@@ -393,6 +416,6 @@ internal sealed class MainWindow : Form
         if (IsDisposed)
             return;
         _notice.Text = error;
-        _notice.ForeColor = Color.Firebrick;
+        _notice.ForeColor = Ui.Error;
     }
 }

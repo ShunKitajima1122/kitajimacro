@@ -165,7 +165,17 @@ class BindingStore:
     def __init__(self, path, allowed):
         self.path = path
         self.shortcuts_path = path.with_name("shortcuts.json")
+        self.theme_path = path.with_name("theme")
         self.allowed = allowed
+
+    def load_theme(self):
+        try:
+            return {"dark": True, "light": False}.get(self.theme_path.read_text(encoding="utf-8").strip())
+        except (OSError, UnicodeError):
+            return None
+
+    def save_theme(self, dark):
+        save_file(self.theme_path, b"dark" if dark else b"light")
 
     def load_shortcuts(self):
         try:
@@ -205,7 +215,7 @@ class BindingStore:
         return bindings, excluded
 
     def save_exchange(self, path, bindings, codes, include_commands=False):
-        if path.resolve() in {self.path.resolve(), self.shortcuts_path.resolve()}:
+        if path.resolve() in {self.path.resolve(), self.shortcuts_path.resolve(), self.theme_path.resolve()}:
             raise ValueError("設定の保存先とは別のファイルを選んでください。")
         shared = bindings if include_commands else [binding for binding in bindings if not has_commands(binding)]
         validate(shared, self.allowed)

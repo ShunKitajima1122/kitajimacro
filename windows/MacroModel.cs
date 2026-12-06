@@ -83,6 +83,28 @@ internal static class BindingStore
     public static string PathName { get; } = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "KeyMacro", "bindings.json");
 
+    private static string ThemePath => Path.Combine(Path.GetDirectoryName(PathName)!, "theme");
+
+    public static bool? LoadTheme()
+    {
+        try
+        {
+            return File.ReadAllText(ThemePath).Trim() switch
+            {
+                "dark" => true,
+                "light" => false,
+                _ => null
+            };
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static void SaveTheme(bool dark) =>
+        SaveFile(ThemePath, System.Text.Encoding.UTF8.GetBytes(dark ? "dark" : "light"));
+
     private static string ShortcutsPath => Path.Combine(Path.GetDirectoryName(PathName)!, "shortcuts.json");
 
     public static ShortcutKeys LoadShortcuts()
@@ -141,7 +163,8 @@ internal static class BindingStore
     {
         var destination = Path.GetFullPath(path);
         if (destination.Equals(PathName, StringComparison.OrdinalIgnoreCase) ||
-            destination.Equals(ShortcutsPath, StringComparison.OrdinalIgnoreCase))
+            destination.Equals(ShortcutsPath, StringComparison.OrdinalIgnoreCase) ||
+            destination.Equals(ThemePath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("設定の保存先とは別のファイルを選んでください。");
         var shared = includeCommands ? bindings : bindings.Where(item => !HasCommands(item)).ToArray();
         Validate(shared);
