@@ -54,20 +54,52 @@ class Binding:
 class ShortcutKeys:
     toggle: int = F12
     stop: int = ESC
+    next_profile: int = 0
 
     def contains(self, code):
-        return code == self.toggle or code == self.stop
+        return code == self.toggle or code == self.stop or (self.next_profile != 0 and code == self.next_profile)
 
     def validate(self, allowed):
         if any(type(code) is not int or code not in allowed for code in (self.toggle, self.stop)):
             raise ValueError("両方のショートカット入力を選んでください。")
-        if self.toggle == self.stop:
-            raise ValueError("有効・停止の切り替えとシーケンス停止には、別々の入力を選んでください。")
+        if type(self.next_profile) is not int or (self.next_profile != 0 and self.next_profile not in allowed):
+            raise ValueError("プロファイル切り替えの入力が不正です。")
+        if self.toggle == self.stop or self.next_profile in {self.toggle, self.stop}:
+            raise ValueError("ショートカットには別々の入力を選んでください。")
 
     def validate_bindings(self, bindings, button_label):
         for binding in bindings:
             if self.contains(binding.trigger):
                 raise ValueError(f"「{button_label(binding.trigger)}」はショートカットと割り当て元の両方に指定できません。")
+
+
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    bindings: list[Binding]
+
+
+@dataclass(frozen=True)
+class ProfileSet:
+    active: int
+    profiles: tuple[Profile, ...]
+
+    @classmethod
+    def from_legacy(cls, bindings):
+        return cls(0, (Profile("既定", bindings),))
+
+    def validate(self, allowed):
+        if type(self.active) is not int or not 0 <= self.active < len(self.profiles):
+            raise ValueError("プロファイル設定の形式が不正です。")
+        names = set()
+        for profile in self.profiles:
+            name = profile.name
+            if not isinstance(name, str) or not name.strip() or any(ord(char) < 32 or 127 <= ord(char) < 160 for char in name):
+                raise ValueError("プロファイルの名前が不正です。")
+            if name in names:
+                raise ValueError("同じ名前のプロファイルがあります。")
+            names.add(name)
+            validate(profile.bindings, allowed)
 
 
 def example(layer, trigger, codes):
@@ -166,6 +198,7 @@ class BindingStore:
         self.path = path
         self.shortcuts_path = path.with_name("shortcuts.json")
         self.theme_path = path.with_name("theme")
+        self.profiles_path = path.with_name("profiles.json")
         self.allowed = allowed
 
     def load_theme(self):
@@ -189,6 +222,25 @@ class BindingStore:
     def save_shortcuts(self, shortcuts):
         shortcuts.validate(self.allowed)
         save_file(self.shortcuts_path, (json.dumps(asdict(shortcuts), indent=2) + "\n").encode("utf-8"))
+
+    def load_profiles(self):
+        try:
+            with self.profiles_path.open(encoding="utf-8") as source:
+                data = json.load(source)
+        except FileNotFoundError:
+            return ProfileSet.from_legacy(self.load())
+        try:
+            profiles = ProfileSet(data["active"], tuple(Profile(item["name"], decode_bindings(item["bindings"]))
+                                                        for item in data["profiles"]))
+        except (TypeError, KeyError, AttributeError) as error:
+            raise ValueError("プロファイル設定の形式が不正です。") from error
+        profiles.validate(self.allowed)
+        return profiles
+
+    def save_profiles(self, profiles):
+        profiles.validate(self.allowed)
+        data = dict(active=profiles.active, profiles=[asdict(profile) for profile in profiles.profiles])
+        save_file(self.profiles_path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
     def load(self):
         try:
@@ -215,7 +267,7 @@ class BindingStore:
         return bindings, excluded
 
     def save_exchange(self, path, bindings, codes, include_commands=False):
-        if path.resolve() in {self.path.resolve(), self.shortcuts_path.resolve(), self.theme_path.resolve()}:
+        if path.resolve() in {self.path.resolve(), self.shortcuts_path.resolve(), self.theme_path.resolve(), self.profiles_path.resolve()}:
             raise ValueError("設定の保存先とは別のファイルを選んでください。")
         shared = bindings if include_commands else [binding for binding in bindings if not has_commands(binding)]
         validate(shared, self.allowed)

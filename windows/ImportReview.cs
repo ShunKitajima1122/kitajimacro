@@ -28,7 +28,7 @@ internal sealed class ImportReview : Form
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(14) };
         Controls.Add(layout);
         int row = 0;
-        var summary = Ui.Label("現在の通常・SKレイヤーの割り当てを入れ替えます。");
+        var summary = Ui.Label("現在のプロファイルの通常・SKレイヤーの割り当てを入れ替えます。");
         layout.Controls.Add(summary, 0, row++);
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         if (foreignExcluded > 0)

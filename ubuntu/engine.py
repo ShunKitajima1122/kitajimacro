@@ -61,13 +61,14 @@ class Playback:
 
 
 class Engine:
-    def __init__(self, output, schedule, cancel, changed, report, watch_job=None):
+    def __init__(self, output, schedule, cancel, changed, report, watch_job=None, next_profile=None):
         self.output = output
         self.schedule = schedule
         self.cancel = cancel
         self.changed = changed
         self.report = report
         self.watch_job = watch_job
+        self.next_profile = next_profile
         self.enabled = False
         self.bindings = {}
         self.pressed = {}
@@ -85,8 +86,10 @@ class Engine:
     def run_shortcut(self, code):
         if code == self.shortcuts.toggle:
             self.toggle()
-        else:
+        elif code == self.shortcuts.stop:
             self.stop()
+        elif self.next_profile is not None:
+            self.next_profile()
 
     def replace(self, bindings):
         self.stop(remaps=True)
@@ -130,7 +133,7 @@ class Engine:
             self.pressed[physical] = Press(True)
             return self.capture_input(code)
         if self.shortcuts.contains(code):
-            blocked = code == self.shortcuts.toggle and not mouse
+            blocked = code != self.shortcuts.stop and not mouse
             self.pressed[physical] = Press(blocked)
             self.run_shortcut(code)
             return blocked

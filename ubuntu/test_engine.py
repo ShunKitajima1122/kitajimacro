@@ -7,7 +7,7 @@ from pathlib import Path
 
 from engine import Engine
 from model import (COMMAND, DOWN, ESC, F12, HOLD, NORMAL, SHIFT, TAP, TEXT, UP, WAIT, Binding,
-                   BindingStore, MAX_EXCHANGE_BYTES, ShortcutKeys, Step, WHEEL_DOWN, WHEEL_UP, decode_steps, encode_steps, example)
+                   BindingStore, MAX_EXCHANGE_BYTES, Profile, ProfileSet, ShortcutKeys, Step, WHEEL_DOWN, WHEEL_UP, decode_steps, encode_steps, example)
 
 
 class Clock:
@@ -210,6 +210,26 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.output.events, [(57, True), (57, False)] * 3)
         self.assertFalse(engine.playing)
 
+    def test_profile_shortcut_stops_old_remaps_and_ignores_key_repeat(self):
+        engine = self.engine
+        engine.set_shortcuts(ShortcutKeys(next_profile=87))
+        engine.replace([Binding(NORMAL, 30, output=48)])
+        switches = []
+
+        def next_profile():
+            switches.append(True)
+            engine.replace([Binding(NORMAL, 30, output=57)])
+
+        engine.next_profile = next_profile
+        self.assertTrue(engine.route("keys", 30, 1))
+        self.assertTrue(engine.route("keys", 87, 1))
+        self.assertTrue(engine.route("keys", 87, 2))
+        self.assertEqual(switches, [True])
+        self.assertTrue(engine.route("keys", 30, 0))
+        self.assertTrue(engine.route("keys", 30, 1))
+        self.assertTrue(engine.route("keys", 30, 0))
+        self.assertEqual(self.output.events, [(48, True), (48, False), (57, True), (57, False)])
+
     def test_custom_shortcuts_toggle_and_stop_without_reserving_defaults(self):
         engine = self.engine
         engine.set_shortcuts(ShortcutKeys(87, 276))
@@ -336,6 +356,27 @@ class RoutingTests(unittest.TestCase):
 
 
 class SharingTests(unittest.TestCase):
+    def test_profiles_migrate_legacy_bindings_and_persist_active_selection(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = BindingStore(Path(folder) / "bindings.json", {ESC, F12, 30, 48, 57, 87})
+            first = Binding(NORMAL, 30, output=48)
+            second = Binding(NORMAL, 30, output=57)
+            store.save([first])
+            self.assertEqual(store.load_profiles(), ProfileSet.from_legacy([first]))
+            profiles = ProfileSet(1, (Profile("既定", [first]), Profile("編集用", [second])))
+            store.save_profiles(profiles)
+            self.assertEqual(store.load_profiles(), profiles)
+            self.assertEqual(store.load(), [first])
+            with self.assertRaises(ValueError):
+                store.save_profiles(ProfileSet(0, (Profile("同名", []), Profile("同名", []))))
+            self.assertEqual(store.load_profiles(), profiles)
+
+            shortcuts = ShortcutKeys(next_profile=87)
+            store.save_shortcuts(shortcuts)
+            self.assertEqual(store.load_shortcuts(), shortcuts)
+            with self.assertRaises(ValueError):
+                shortcuts.validate_bindings([Binding(SHIFT, 87, output=57)], str)
+
     def test_shortcuts_are_local_and_reject_conflicting_bindings(self):
         with tempfile.TemporaryDirectory() as folder:
             store = BindingStore(Path(folder) / "bindings.json", {ESC, F12, 30, 48, 57})

@@ -266,7 +266,7 @@ internal sealed class ButtonPicker : ComboBox
         [0xDE] = "OEM 7（JIS ^）", [0xE2] = "OEM 102（JIS ろ）"
     };
 
-    public ButtonPicker(ShortcutKeys? reserved = null)
+    public ButtonPicker(ShortcutKeys? reserved = null, bool optional = false)
     {
         DropDownStyle = ComboBoxStyle.DropDownList;
         IntegralHeight = false;
@@ -279,6 +279,8 @@ internal sealed class ButtonPicker : ComboBox
             .Append(0x10D)
             .Select(code => new ButtonId(Device.Keyboard, code));
         var buttons = keys.Concat(Enumerable.Range(1, 7).Select(code => new ButtonId(Device.Mouse, code)));
+        if (optional)
+            Items.Add(new Choice(default, "未割り当て"));
         Items.AddRange(buttons.Where(id => reserved?.Contains(id) != true)
             .Select(id => new Choice(id, DisplayName(id))).ToArray());
     }

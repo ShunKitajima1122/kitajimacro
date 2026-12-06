@@ -13,8 +13,27 @@ internal sealed class MainWindow : Form
     private readonly Button _delete;
     private readonly RadioButton _normalLayer;
     private readonly RadioButton _skLayer;
-    private readonly Stack<BindingEdit> _undo = new();
-    private readonly Stack<BindingEdit> _redo = new();
+    private readonly ComboBox _profilePicker = Ui.Combo();
+    private readonly Button _deleteProfile;
+    private readonly Dictionary<string, EditHistory> _history = new(StringComparer.Ordinal);
+    private ProfileSet _profiles = ProfileSet.FromLegacy([]);
+
+    private EditHistory History
+    {
+        get
+        {
+            var name = _profiles.Profiles[_profiles.Active].Name;
+            if (!_history.TryGetValue(name, out var history))
+                _history.Add(name, history = new EditHistory());
+            return history;
+        }
+    }
+
+    private sealed class EditHistory
+    {
+        public readonly Stack<BindingEdit> Undo = new();
+        public readonly Stack<BindingEdit> Redo = new();
+    }
     private MacroEngine? _engine;
     private Binding[] _bindings = [];
     private Layer _layer;
@@ -36,7 +55,7 @@ internal sealed class MainWindow : Form
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 18, 24, 12), ColumnCount = 1 };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var size in new[] { SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize })
+        foreach (var size in new[] { SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize, SizeType.Percent, SizeType.AutoSize, SizeType.AutoSize, SizeType.AutoSize })
             layout.RowStyles.Add(size == SizeType.Percent ? new RowStyle(size, 100) : new RowStyle(size));
         Controls.Add(layout);
 
@@ -56,6 +75,15 @@ internal sealed class MainWindow : Form
         statusRow.Margin = new Padding(0, 0, 0, 13);
         layout.Controls.Add(statusRow, 0, 1);
 
+        _profilePicker.Width = 190;
+        _profilePicker.SelectionChangeCommitted += (_, _) => SelectProfile(_profilePicker.SelectedIndex);
+        var profileRow = Ui.Row(Ui.Label("プロファイル"), _profilePicker,
+            Ui.Button("新規", (_, _) => EditProfile(create: true)),
+            Ui.Button("名前を変更", (_, _) => EditProfile(create: false)),
+            _deleteProfile = Ui.Button("プロファイルを削除", (_, _) => DeleteProfile()));
+        profileRow.Margin = new Padding(0, 0, 0, 8);
+        layout.Controls.Add(profileRow, 0, 2);
+
         var toolbar = Ui.Row(
             _normalLayer = LayerSelector("通常レイヤー", Layer.Normal),
             _skLayer = LayerSelector("SKレイヤー", Layer.Shift),
@@ -64,7 +92,7 @@ internal sealed class MainWindow : Form
             _delete = Ui.Button("削除", (_, _) => DeleteBindings()),
             Ui.Button("例を追加", (_, _) => EditBinding(null, true)));
         toolbar.Margin = new Padding(0, 0, 0, 8);
-        layout.Controls.Add(toolbar, 0, 2);
+        layout.Controls.Add(toolbar, 0, 3);
 
         _grid.MultiSelect = true;
         _grid.AddColumn("割り当て元", 27);
@@ -78,18 +106,19 @@ internal sealed class MainWindow : Form
         };
         _grid.Margin = Padding.Empty;
         _grid.Paint += PaintEmpty;
-        layout.Controls.Add(_grid, 0, 3);
+        layout.Controls.Add(_grid, 0, 4);
         var exchange = Ui.Row(
             Ui.Button("エクスポート", (_, _) => ExportBindings()), Ui.Button("インポート", (_, _) => ImportBindings()),
             Ui.Button("ショートカット設定", (_, _) => EditShortcuts()),
             _themeToggle = Ui.Button(ThemeToggleText(), (_, _) => ToggleTheme()));
         exchange.Margin = new Padding(0, 8, 0, 0);
-        layout.Controls.Add(exchange, 0, 4);
-        layout.Controls.Add(_shortcutSummary, 0, 5);
+        layout.Controls.Add(exchange, 0, 5);
+        layout.Controls.Add(_shortcutSummary, 0, 6);
         layout.ClientSizeChanged += (_, _) => _shortcutSummary.MaximumSize = new Size(
             Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal - _shortcutSummary.Margin.Horizontal), 0);
         UpdateShortcutSummary(ShortcutKeys.Defaults);
-        layout.Controls.Add(_notice, 0, 6);
+        layout.Controls.Add(_notice, 0, 7);
+        UpdateProfiles();
         Ui.ApplyTheme(this);
         RefreshGrid();
     }
@@ -120,6 +149,7 @@ internal sealed class MainWindow : Form
     {
         _engine = engine;
         engine.StateChanged += RefreshStateFromHook;
+        engine.NextProfileRequested += PostNextProfile;
         try
         {
             engine.SetShortcuts(BindingStore.LoadShortcuts());
@@ -131,16 +161,109 @@ internal sealed class MainWindow : Form
         UpdateShortcutSummary(engine.Shortcuts);
         try
         {
-            _bindings = BindingStore.Load(BindingStore.PathName);
+            _profiles = BindingStore.LoadProfiles();
+            _bindings = _profiles.Profiles[_profiles.Active].Bindings;
             engine.ReplaceBindings(_bindings);
-            engine.Shortcuts.ValidateBindings(_bindings);
+            foreach (var profile in _profiles.Profiles)
+                engine.Shortcuts.ValidateBindings(profile.Bindings);
         }
         catch (Exception ex)
         {
             ReportError("設定の読み込みに失敗しました。 " + ex.Message);
         }
+        UpdateProfiles();
         RefreshGrid();
         RefreshState();
+    }
+
+    private void UpdateProfiles()
+    {
+        _profilePicker.Items.Clear();
+        _profilePicker.Items.AddRange(_profiles.Profiles.Select(profile => profile.Name).ToArray());
+        _profilePicker.SelectedIndex = _profiles.Active;
+        _deleteProfile.Enabled = _profiles.Profiles.Length > 1;
+    }
+
+    private void PostNextProfile()
+    {
+        try
+        {
+            BeginInvoke(() =>
+            {
+                if (IsWindowEnabled(Handle) && _profiles.Profiles.Length > 1)
+                    SelectProfile((_profiles.Active + 1) % _profiles.Profiles.Length);
+            });
+        }
+        catch (InvalidOperationException) { }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool IsWindowEnabled(IntPtr handle);
+
+    private void SelectProfile(int index)
+    {
+        if (index < 0 || index >= _profiles.Profiles.Length || index == _profiles.Active)
+            return;
+        try { ChangeProfiles(_profiles with { Active = index }); }
+        catch (Exception error)
+        {
+            UpdateProfiles();
+            ReportError(error.Message);
+        }
+    }
+
+    private void ChangeProfiles(ProfileSet profiles)
+    {
+        BindingStore.SaveProfiles(profiles);
+        _profiles = profiles;
+        var current = profiles.Profiles[profiles.Active];
+        if (!ReferenceEquals(_bindings, current.Bindings))
+        {
+            _bindings = current.Bindings;
+            _engine?.ReplaceBindings(_bindings);
+            RefreshGrid();
+        }
+        UpdateProfiles();
+        _notice.Text = $"プロファイル「{current.Name}」";
+        _notice.ForeColor = Ui.Muted;
+    }
+
+    private void EditProfile(bool create)
+    {
+        var current = _profiles.Profiles[_profiles.Active];
+        using var dialog = new ProfileNameEditor(create ? "プロファイルを作成" : "プロファイルの名前を変更",
+            create ? "" : current.Name, name =>
+            {
+                if (create)
+                    ChangeProfiles(new ProfileSet(_profiles.Profiles.Length, [.. _profiles.Profiles, new(name, [])]));
+                else if (name != current.Name)
+                {
+                    var profiles = _profiles.Profiles.ToArray();
+                    profiles[_profiles.Active] = current with { Name = name };
+                    ChangeProfiles(_profiles with { Profiles = profiles });
+                    if (_history.Remove(current.Name, out var history))
+                        _history[name] = history;
+                }
+            });
+        dialog.ShowDialog(this);
+    }
+
+    private void DeleteProfile()
+    {
+        if (_profiles.Profiles.Length <= 1)
+            return;
+        var current = _profiles.Profiles[_profiles.Active];
+        if (MessageBox.Show(this, $"プロファイル「{current.Name}」とその割り当てを削除しますか？", "プロファイルを削除",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+        try
+        {
+            var profiles = _profiles.Profiles.Where((_, index) => index != _profiles.Active).ToArray();
+            ChangeProfiles(new ProfileSet(Math.Min(_profiles.Active, profiles.Length - 1), profiles));
+            _history.Remove(current.Name);
+        }
+        catch (Exception error) { ReportError(error.Message); }
     }
 
     private void EditShortcuts()
@@ -149,7 +272,8 @@ internal sealed class MainWindow : Form
             return;
         using var dialog = new ShortcutEditor(engine, shortcuts =>
         {
-            shortcuts.ValidateBindings(_bindings);
+            foreach (var profile in _profiles.Profiles)
+                shortcuts.ValidateBindings(profile.Bindings);
             BindingStore.SaveShortcuts(shortcuts);
             engine.SetShortcuts(shortcuts);
             UpdateShortcutSummary(shortcuts);
@@ -159,8 +283,12 @@ internal sealed class MainWindow : Form
         dialog.ShowDialog(this);
     }
 
-    private void UpdateShortcutSummary(ShortcutKeys shortcuts) =>
+    private void UpdateShortcutSummary(ShortcutKeys shortcuts)
+    {
         _shortcutSummary.Text = $"有効・停止  {ButtonPicker.DisplayName(shortcuts.Toggle)}    シーケンス停止  {ButtonPicker.DisplayName(shortcuts.Stop)}";
+        if (shortcuts.NextProfile is { } next)
+            _shortcutSummary.Text += $"    次のプロファイル  {ButtonPicker.DisplayName(next)}";
+    }
 
     protected override void OnActivated(EventArgs e)
     {
@@ -263,12 +391,12 @@ internal sealed class MainWindow : Form
         }
         if (keyData == (Keys.Control | Keys.Z))
         {
-            Restore(_undo, _redo, undo: true);
+            Restore(History.Undo, History.Redo, undo: true);
             return true;
         }
         if (keyData == (Keys.Control | Keys.Y))
         {
-            Restore(_redo, _undo, undo: false);
+            Restore(History.Redo, History.Undo, undo: false);
             return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -293,8 +421,8 @@ internal sealed class MainWindow : Form
         }
         var edit = new BindingEdit(_bindings, bindings, _layer, SelectedBindings(), selection);
         Apply(edit.After, edit.Layer, edit.AfterSelection, pause);
-        _undo.Push(edit);
-        _redo.Clear();
+        History.Undo.Push(edit);
+        History.Redo.Clear();
     }
 
     private void Restore(Stack<BindingEdit> from, Stack<BindingEdit> to, bool undo)
@@ -313,7 +441,11 @@ internal sealed class MainWindow : Form
     private void Apply(Binding[] bindings, Layer layer, Binding[] selection, bool pause = false)
     {
         _engine?.Shortcuts.ValidateBindings(bindings);
-        BindingStore.Save(BindingStore.PathName, bindings);
+        var profiles = _profiles.Profiles.ToArray();
+        profiles[_profiles.Active] = profiles[_profiles.Active] with { Bindings = bindings };
+        var updated = _profiles with { Profiles = profiles };
+        BindingStore.SaveProfiles(updated);
+        _profiles = updated;
         if (pause)
             _engine?.Pause();
         _bindings = bindings;
@@ -341,7 +473,7 @@ internal sealed class MainWindow : Form
         }
         using var dialog = new SaveFileDialog
         {
-            Title = "設定のエクスポート", Filter = SettingsFilter, FileName = "kitajimacro.json", OverwritePrompt = true
+            Title = "現在のプロファイルをエクスポート", Filter = SettingsFilter, FileName = "kitajimacro.json", OverwritePrompt = true
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
@@ -359,7 +491,7 @@ internal sealed class MainWindow : Form
 
     private void ImportBindings()
     {
-        using var dialog = new OpenFileDialog { Title = "設定のインポート", Filter = SettingsFilter };
+        using var dialog = new OpenFileDialog { Title = "現在のプロファイルにインポート", Filter = SettingsFilter };
         if (dialog.ShowDialog(this) != DialogResult.OK)
             return;
         try

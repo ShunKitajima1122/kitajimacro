@@ -37,10 +37,13 @@ def combo(options, selected=None):
     return control
 
 
-def picker(parent, selected=0, trigger=False):
+def picker(parent, selected=0, trigger=False, optional=False):
     shortcuts = parent.get_application().engine.shortcuts
-    allowed = BUTTON_CODES - {shortcuts.toggle, shortcuts.stop} if trigger else BUTTON_CODES
-    choices = combo(((code, button_label(code)) for code in BUTTONS if code in allowed), selected or None)
+    allowed = {code for code in BUTTON_CODES if not shortcuts.contains(code)} if trigger else BUTTON_CODES
+    options = [(code, button_label(code)) for code in BUTTONS if code in allowed]
+    if optional:
+        options.insert(0, (0, "未割り当て"))
+    choices = combo(options, selected if optional else selected or None)
     field = Gtk.Box(spacing=8)
     field.pack_start(choices, True, True, 0)
     field.add(button("入力を取得", lambda: capture_input(parent, choices, allowed)))
@@ -430,8 +433,8 @@ class MainWindow(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Kitajimacro", default_width=820, default_height=500)
         self.app = app
         self.current = []
-        self.undo = []
-        self.redo = []
+        self.history = {}
+        self.updating_profiles = False
         self.toggle_held = None
         self.connect("key-press-event", self.window_shortcuts)
         self.connect("key-release-event", self.release_shortcut)
@@ -453,6 +456,19 @@ class MainWindow(Gtk.ApplicationWindow):
         outer.add(header)
         self.state = label("")
         outer.add(self.state)
+        profile_row = Gtk.Box(spacing=7)
+        self.profile_picker = Gtk.ComboBoxText()
+        self.profile_picker.set_size_request(190, -1)
+        for renderer in self.profile_picker.get_cells():
+            renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
+        self.profile_picker.connect("changed", self.select_profile)
+        self.delete_profile_control = button("プロファイルを削除", self.delete_profile)
+        for control in (label("プロファイル"), self.profile_picker,
+                        button("新規", lambda: self.edit_profile(True)),
+                        button("名前を変更", lambda: self.edit_profile(False)), self.delete_profile_control):
+            profile_row.add(control)
+        outer.add(profile_row)
+        self.update_profiles()
         tool_row = Gtk.Box(spacing=7)
         outer.add(tool_row)
         self.layer = combo(((NORMAL, "通常レイヤー"), (SHIFT, "SKレイヤー")), NORMAL)
@@ -489,6 +505,67 @@ class MainWindow(Gtk.ApplicationWindow):
         self.render()
         self.update_state()
 
+    def update_profiles(self):
+        profiles = self.app.profiles
+        self.updating_profiles = True
+        try:
+            self.profile_picker.remove_all()
+            for profile in profiles.profiles:
+                self.profile_picker.append_text(profile.name)
+            self.profile_picker.set_active(profiles.active)
+            self.delete_profile_control.set_sensitive(len(profiles.profiles) > 1)
+            name = profiles.profiles[profiles.active].name
+            self.undo, self.redo = self.history.setdefault(name, ([], []))
+        finally:
+            self.updating_profiles = False
+
+    def select_profile(self, picker):
+        if self.updating_profiles:
+            return
+        try:
+            self.app.select_profile(picker.get_active())
+        except (OSError, ValueError) as error:
+            self.update_profiles()
+            show_message(self, str(error))
+
+    def edit_profile(self, create):
+        current = self.app.profiles.profiles[self.app.profiles.active].name
+        window = dialog(self, "プロファイルを作成" if create else "プロファイルの名前を変更")
+        field = Gtk.Entry(text="" if create else current, activates_default=True)
+        content = window.get_content_area()
+        content.add(label("名前"))
+        content.add(field)
+        try:
+            window.show_all()
+            field.grab_focus()
+            while window.run() == Gtk.ResponseType.OK:
+                name = field.get_text().strip()
+                try:
+                    if create:
+                        self.app.create_profile(name)
+                    elif name != current:
+                        self.app.rename_profile(name)
+                        if current in self.history:
+                            self.history[name] = self.history.pop(current)
+                            self.undo, self.redo = self.history[name]
+                except (OSError, ValueError) as error:
+                    show_message(window, str(error))
+                else:
+                    break
+        finally:
+            window.destroy()
+
+    def delete_profile(self):
+        name = self.app.profiles.profiles[self.app.profiles.active].name
+        if show_message(self, f"プロファイル「{name}」とその割り当てを削除しますか？",
+                        Gtk.MessageType.WARNING, Gtk.ButtonsType.YES_NO) != Gtk.ResponseType.YES:
+            return
+        try:
+            self.app.delete_profile()
+            self.history.pop(name, None)
+        except (OSError, ValueError) as error:
+            show_message(self, str(error))
+
     def theme_toggle_text(self):
         return "ライトモード" if self.app.is_dark() else "ダークモード"
 
@@ -498,8 +575,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def update_shortcut_summary(self):
         shortcuts = self.app.engine.shortcuts
-        self.shortcut_summary.set_text(f"有効・停止  {button_label(shortcuts.toggle)}    "
-                                       f"シーケンス停止  {button_label(shortcuts.stop)}")
+        text = (f"有効・停止  {button_label(shortcuts.toggle)}    "
+                f"シーケンス停止  {button_label(shortcuts.stop)}")
+        if shortcuts.next_profile:
+            text += f"    次のプロファイル  {button_label(shortcuts.next_profile)}"
+        self.shortcut_summary.set_text(text)
 
     def edit_shortcuts(self):
         window = dialog(self, "ショートカット設定")
@@ -508,7 +588,9 @@ class MainWindow(Gtk.ApplicationWindow):
         grid = Gtk.Grid(column_spacing=12, row_spacing=8)
         toggle_field, toggle = picker(window, shortcuts.toggle)
         stop_field, stop = picker(window, shortcuts.stop)
-        for row, (name, field) in enumerate((("有効・停止の切り替え", toggle_field), ("シーケンス停止", stop_field))):
+        next_field, next_profile = picker(window, shortcuts.next_profile, optional=True)
+        for row, (name, field) in enumerate((("有効・停止の切り替え", toggle_field), ("シーケンス停止", stop_field),
+                                             ("次のプロファイルへ切り替え", next_field))):
             field.set_hexpand(True)
             grid.attach(label(name), 0, row, 1, 1)
             grid.attach(field, 1, row, 1, 1)
@@ -518,13 +600,14 @@ class MainWindow(Gtk.ApplicationWindow):
             defaults = ShortcutKeys()
             toggle.set_active_id(str(defaults.toggle))
             stop.set_active_id(str(defaults.stop))
+            next_profile.set_active_id("0")
 
         content.add(button("初期値に戻す", reset))
         try:
             window.show_all()
             while window.run() == Gtk.ResponseType.OK:
                 try:
-                    self.app.save_shortcuts(ShortcutKeys(number(toggle), number(stop)))
+                    self.app.save_shortcuts(ShortcutKeys(number(toggle), number(stop), number(next_profile)))
                 except (OSError, ValueError) as error:
                     show_message(window, str(error))
                 else:
@@ -624,10 +707,10 @@ class MainWindow(Gtk.ApplicationWindow):
         valid, keycode = event.get_keycode()
         code = keycode - 8 if valid else None
         shortcuts = self.app.engine.shortcuts
-        if code == shortcuts.toggle:
+        if code == shortcuts.toggle or (shortcuts.next_profile and code == shortcuts.next_profile):
             if self.toggle_held != code:
                 self.toggle_held = code
-                self.app.engine.toggle()
+                self.app.engine.run_shortcut(code)
             return True
         if code == shortcuts.stop:
             self.app.engine.stop()
@@ -693,7 +776,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 include_commands = option.get_active()
             finally:
                 prompt.destroy()
-        path = self.pick_settings_file("設定のエクスポート", save=True)
+        path = self.pick_settings_file("現在のプロファイルをエクスポート", save=True)
         if path is None:
             return
         try:
@@ -703,7 +786,7 @@ class MainWindow(Gtk.ApplicationWindow):
             show_message(self, str(error))
 
     def import_file(self):
-        path = self.pick_settings_file("設定のインポート")
+        path = self.pick_settings_file("現在のプロファイルにインポート")
         if path is None:
             return
         try:
@@ -719,7 +802,7 @@ class MainWindow(Gtk.ApplicationWindow):
 def review_import(parent, bindings, foreign_excluded):
     window = dialog(parent, "設定のインポート", submit="インポート")
     content = window.get_content_area()
-    content.add(label("現在の通常・SKレイヤーの割り当てを入れ替えます。"))
+    content.add(label("現在のプロファイルの通常・SKレイヤーの割り当てを入れ替えます。"))
     if foreign_excluded:
         content.add(label(f"対応しない実行環境のコマンドを含む{foreign_excluded}件は除外します。"))
     for text in ("信頼できるデバイスが出力した設定ファイルのみインポートしてください。",

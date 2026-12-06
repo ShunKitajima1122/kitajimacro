@@ -49,18 +49,20 @@ internal sealed record Binding(
         ]);
 }
 
-internal readonly record struct ShortcutKeys(ButtonId Toggle, ButtonId Stop)
+internal readonly record struct ShortcutKeys(ButtonId Toggle, ButtonId Stop, ButtonId? NextProfile = null)
 {
     public static readonly ShortcutKeys Defaults = new(ButtonId.F12, ButtonId.Escape);
 
-    public bool Contains(ButtonId button) => button == Toggle || button == Stop;
+    public bool Contains(ButtonId button) => button == Toggle || button == Stop || button == NextProfile;
 
     public void Validate()
     {
         if (!Toggle.IsValid || !Stop.IsValid)
             throw new InvalidDataException("両方のショートカット入力を選んでください。");
-        if (Toggle == Stop)
-            throw new InvalidDataException("有効・停止の切り替えとシーケンス停止には、別々の入力を選んでください。");
+        if (NextProfile is { IsValid: false })
+            throw new InvalidDataException("プロファイル切り替えの入力が不正です。");
+        if (Toggle == Stop || NextProfile == Toggle || NextProfile == Stop)
+            throw new InvalidDataException("ショートカットには別々の入力を選んでください。");
     }
 
     public void ValidateBindings(Binding[] bindings)
@@ -68,6 +70,29 @@ internal readonly record struct ShortcutKeys(ButtonId Toggle, ButtonId Stop)
         foreach (var binding in bindings)
             if (Contains(binding.Trigger))
                 throw new InvalidDataException($"「{ButtonPicker.DisplayName(binding.Trigger)}」はショートカットと割り当て元の両方に指定できません。");
+    }
+}
+
+internal sealed record Profile(string Name, Binding[] Bindings);
+
+internal sealed record ProfileSet(int Active, Profile[] Profiles)
+{
+    public static ProfileSet FromLegacy(Binding[] bindings) => new(0, [new("既定", bindings)]);
+
+    public void Validate()
+    {
+        if (Profiles is null || Active < 0 || Active >= Profiles.Length)
+            throw new InvalidDataException("プロファイル設定の形式が不正です。");
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var profile in Profiles)
+        {
+            if (profile is null || string.IsNullOrWhiteSpace(profile.Name) || profile.Name.Any(char.IsControl) ||
+                profile.Bindings is null)
+                throw new InvalidDataException("プロファイルの名前または割り当てが不正です。");
+            if (!names.Add(profile.Name))
+                throw new InvalidDataException("同じ名前のプロファイルがあります。");
+            BindingStore.Validate(profile.Bindings);
+        }
     }
 }
 
@@ -122,6 +147,24 @@ internal static class BindingStore
         SaveFile(ShortcutsPath, JsonSerializer.SerializeToUtf8Bytes(shortcuts, Json));
     }
 
+    private static string ProfilesPath => Path.Combine(Path.GetDirectoryName(PathName)!, "profiles.json");
+
+    public static ProfileSet LoadProfiles()
+    {
+        if (!File.Exists(ProfilesPath))
+            return ProfileSet.FromLegacy(Load(PathName));
+        var profiles = JsonSerializer.Deserialize<ProfileSet>(File.ReadAllText(ProfilesPath), Json)
+            ?? throw new InvalidDataException("プロファイル設定の形式が不正です。");
+        profiles.Validate();
+        return profiles;
+    }
+
+    public static void SaveProfiles(ProfileSet profiles)
+    {
+        profiles.Validate();
+        SaveFile(ProfilesPath, JsonSerializer.SerializeToUtf8Bytes(profiles, Json));
+    }
+
     public static Binding[] Load(string path)
     {
         if (!File.Exists(path))
@@ -164,7 +207,8 @@ internal static class BindingStore
         var destination = Path.GetFullPath(path);
         if (destination.Equals(PathName, StringComparison.OrdinalIgnoreCase) ||
             destination.Equals(ShortcutsPath, StringComparison.OrdinalIgnoreCase) ||
-            destination.Equals(ThemePath, StringComparison.OrdinalIgnoreCase))
+            destination.Equals(ThemePath, StringComparison.OrdinalIgnoreCase) ||
+            destination.Equals(ProfilesPath, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("設定の保存先とは別のファイルを選んでください。");
         var shared = includeCommands ? bindings : bindings.Where(item => !HasCommands(item)).ToArray();
         Validate(shared);

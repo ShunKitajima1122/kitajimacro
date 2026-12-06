@@ -49,6 +49,7 @@ internal sealed class MacroEngine : IDisposable
     }
 
     public event Action? StateChanged;
+    public event Action? NextProfileRequested;
 
     public (bool Enabled, bool Shift) State
     {
@@ -163,7 +164,7 @@ internal sealed class MacroEngine : IDisposable
 
             if (_shortcuts.Contains(button))
             {
-                bool block = button == _shortcuts.Toggle && button.Device == Device.Keyboard;
+                bool block = button != _shortcuts.Stop && button.Device == Device.Keyboard;
                 _pressed[button] = new(block);
                 RunShortcut(button);
                 return block;
@@ -273,8 +274,10 @@ internal sealed class MacroEngine : IDisposable
             ToggleLocked();
             StateChanged?.Invoke();
         }
-        else
+        else if (button == _shortcuts.Stop)
             StopLocked(includeRemaps: false);
+        else
+            NextProfileRequested?.Invoke();
     }
 
     public void StopForEditor()

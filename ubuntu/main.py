@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+from dataclasses import replace
 from time import monotonic, sleep
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from gi.repository import AyatanaAppIndicator3 as Indicator, Gio, GLib, Gtk
 from engine import Engine
 from gui import MainWindow
 from linux_input import BUTTON_CODES, InputBackend, LinuxOutput, button_label, watch_job
-from model import BindingStore, config_home
+from model import BindingStore, Profile, ProfileSet, config_home
 
 APP_ID = "io.github.ShunKitajima1122.Kitajimacro"
 
@@ -72,6 +73,7 @@ class Application(Gtk.Application):
         self.desktop_entry = data_home / "applications" / f"{APP_ID}.desktop"
         self.store = BindingStore(config_home() / "kitajimacro" / "bindings.json", BUTTON_CODES)
         self.bindings = []
+        self.profiles = ProfileSet.from_legacy(self.bindings)
         self.window = None
         self.indicator = None
         self.session = None
@@ -88,7 +90,7 @@ class Application(Gtk.Application):
         Gtk.Window.set_default_icon_from_file(str(self.icon))
         self.hold()
         output = LinuxOutput()
-        self.engine = Engine(output, schedule, GLib.source_remove, self.changed, self.report, watch_job)
+        self.engine = Engine(output, schedule, GLib.source_remove, self.changed, self.report, watch_job, self.next_profile)
         self.backend = InputBackend(output, self.engine, self.editing, self.report)
         self.load()
         try:
@@ -160,14 +162,59 @@ class Application(Gtk.Application):
         except (OSError, ValueError, TypeError) as error:
             self.report(f"ショートカット設定を読み込めませんでした。 {error}")
         try:
-            self.bindings = self.store.load()
+            self.profiles = self.store.load_profiles()
+            self.bindings = self.profiles.profiles[self.profiles.active].bindings
             self.engine.replace(self.bindings)
-            self.engine.shortcuts.validate_bindings(self.bindings, button_label)
+            for profile in self.profiles.profiles:
+                self.engine.shortcuts.validate_bindings(profile.bindings, button_label)
         except (OSError, ValueError, TypeError, AttributeError) as error:
             self.report(f"設定を読み込めませんでした。 {error}")
 
+    def change_profiles(self, profiles):
+        self.store.save_profiles(profiles)
+        self.profiles = profiles
+        active = profiles.profiles[profiles.active]
+        if self.bindings is not active.bindings:
+            self.bindings = active.bindings
+            self.engine.replace(self.bindings)
+        if self.window is not None:
+            self.window.update_profiles()
+            self.window.render()
+        self.report(f"プロファイル「{active.name}」")
+
+    def select_profile(self, index):
+        if index != self.profiles.active and 0 <= index < len(self.profiles.profiles):
+            self.change_profiles(replace(self.profiles, active=index))
+
+    def next_profile(self):
+        if len(self.profiles.profiles) <= 1 or any(
+                isinstance(window, Gtk.Dialog) and window.is_visible() for window in self.get_windows()):
+            return
+        try:
+            self.select_profile((self.profiles.active + 1) % len(self.profiles.profiles))
+        except (OSError, ValueError) as error:
+            self.report(str(error))
+
+    def create_profile(self, name):
+        profiles = self.profiles.profiles
+        self.change_profiles(ProfileSet(len(profiles), (*profiles, Profile(name, []))))
+
+    def rename_profile(self, name):
+        index = self.profiles.active
+        profiles = list(self.profiles.profiles)
+        profiles[index] = replace(profiles[index], name=name)
+        self.change_profiles(ProfileSet(index, tuple(profiles)))
+
+    def delete_profile(self):
+        if len(self.profiles.profiles) <= 1:
+            return
+        index = self.profiles.active
+        profiles = self.profiles.profiles[:index] + self.profiles.profiles[index + 1:]
+        self.change_profiles(ProfileSet(min(index, len(profiles) - 1), profiles))
+
     def save_shortcuts(self, shortcuts):
-        shortcuts.validate_bindings(self.bindings, button_label)
+        for profile in self.profiles.profiles:
+            shortcuts.validate_bindings(profile.bindings, button_label)
         self.store.save_shortcuts(shortcuts)
         self.engine.set_shortcuts(shortcuts)
         self.window.update_shortcut_summary()
@@ -175,7 +222,12 @@ class Application(Gtk.Application):
 
     def save(self, bindings):
         self.engine.shortcuts.validate_bindings(bindings, button_label)
-        self.store.save(bindings)
+        index = self.profiles.active
+        profiles = list(self.profiles.profiles)
+        profiles[index] = replace(profiles[index], bindings=bindings)
+        updated = ProfileSet(index, tuple(profiles))
+        self.store.save_profiles(updated)
+        self.profiles = updated
         self.bindings = bindings
         self.engine.replace(bindings)
         self.window.render()
