@@ -5,7 +5,7 @@ internal sealed class BindingEditor : Form
     private readonly MacroEngine _engine;
     private readonly Layer _layer;
     private readonly ButtonPicker _trigger;
-    private readonly ButtonPicker _output = new();
+    private readonly ButtonPicker _output = new(allowProfileSwitch: true);
     private readonly ComboBox _behavior = Ui.Combo();
     private readonly TableLayoutPanel _outputField;
     private readonly Label _outputLabel = Ui.Label("変換先");
@@ -123,7 +123,8 @@ internal sealed class BindingEditor : Form
         _behavior.Items.AddRange(_behaviors.Select(item => item.Label).ToArray());
         var initial = example ? Binding.Example(layer, default) : existing;
         _trigger.Value = initial?.Trigger ?? default;
-        _output.Value = initial?.Output ?? ButtonId.Space;
+        _output.Value = initial?.Behavior == Behavior.NextProfile
+            ? ButtonPicker.NextProfileChoice : initial?.Output ?? ButtonId.Space;
         _repeatCount.Value = initial is { RepeatCount: > 0 } ? initial.RepeatCount : 2;
         _mode.SelectedIndex = (int)(initial switch
         {
@@ -134,7 +135,8 @@ internal sealed class BindingEditor : Form
         });
         _steps.AddRange(initial?.Steps ?? []);
         _behavior.SelectedIndexChanged += (_, _) => ChangeBehavior();
-        _behavior.SelectedIndex = Array.FindIndex(_behaviors, item => item.Value == (initial?.Behavior ?? Behavior.Remap));
+        var initialBehavior = initial is { Behavior: not Behavior.NextProfile } ? initial.Behavior : Behavior.Remap;
+        _behavior.SelectedIndex = Array.FindIndex(_behaviors, item => item.Value == initialBehavior);
         RefreshSteps();
     }
 
@@ -318,7 +320,13 @@ internal sealed class BindingEditor : Form
         {
             var behavior = BehaviorValue;
             var mode = behavior == Behavior.Sequence ? (SequenceMode)_mode.SelectedIndex : SequenceMode.Once;
-            SaveBinding?.Invoke(new Binding(_layer, _trigger.Value, behavior, _output.Value,
+            var output = _output.Value;
+            if (behavior == Behavior.Remap && output == ButtonPicker.NextProfileChoice)
+            {
+                behavior = Behavior.NextProfile;
+                output = default;
+            }
+            SaveBinding?.Invoke(new Binding(_layer, _trigger.Value, behavior, output,
                 mode == SequenceMode.UntilStopped, _steps.ToArray(),
                 mode == SequenceMode.Count ? (int)_repeatCount.Value : 0, mode == SequenceMode.WhileHeld));
             DialogResult = DialogResult.OK;

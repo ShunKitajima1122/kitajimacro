@@ -163,6 +163,13 @@ class Application(Gtk.Application):
             self.report(f"ショートカット設定を読み込めませんでした。 {error}")
         try:
             self.profiles = self.store.load_profiles()
+            shortcuts = self.engine.shortcuts
+            try:
+                self.profiles = self.store.migrate_profile_shortcut(self.profiles, shortcuts)
+                self.engine.set_shortcuts(replace(shortcuts, next_profile=0))
+            except (OSError, ValueError) as error:
+                self.report(f"プロファイル切り替えの割り当てを移行できませんでした。 {error}")
+                self.profiles = self.store.load_profiles()
             self.bindings = self.profiles.profiles[self.profiles.active].bindings
             self.engine.replace(self.bindings)
             for profile in self.profiles.profiles:
@@ -198,6 +205,17 @@ class Application(Gtk.Application):
     def create_profile(self, name):
         profiles = self.profiles.profiles
         self.change_profiles(ProfileSet(len(profiles), (*profiles, Profile(name, []))))
+
+    def duplicate_profile(self):
+        current = self.profiles.profiles[self.profiles.active]
+        title = current.name + " のコピー"
+        name, number = title, 2
+        existing = {profile.name for profile in self.profiles.profiles}
+        while name in existing:
+            name = f"{title} ({number})"
+            number += 1
+        profiles = self.profiles.profiles
+        self.change_profiles(ProfileSet(len(profiles), (*profiles, Profile(name, current.bindings.copy()))))
 
     def rename_profile(self, name):
         index = self.profiles.active

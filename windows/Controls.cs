@@ -99,6 +99,9 @@ internal static class Ui
                 radio.FlatAppearance.BorderColor = Border;
                 radio.FlatAppearance.CheckedBackColor = Selected;
                 break;
+            case ProfileComboBox combo:
+                combo.ApplyColors();
+                break;
             case DataGridView grid:
                 ApplyGridColors(grid);
                 break;
@@ -183,6 +186,28 @@ internal static class Ui
         Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(0, 3, 0, 3)
     };
 
+    internal sealed class ProfileComboBox : ComboBox
+    {
+        public ProfileComboBox()
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList;
+            IntegralHeight = false;
+            DropDownHeight = 320;
+            Width = 190;
+            Margin = new Padding(0, 3, 0, 3);
+        }
+
+        public void ApplyColors()
+        {
+            bool changed = BackColor != Surface || ForeColor != Ink;
+            BackColor = Surface;
+            ForeColor = Ink;
+            // The native drop-down caches the visual style assigned at handle creation.
+            if (changed && IsHandleCreated)
+                RecreateHandle();
+        }
+    }
+
     internal static DataGridView Grid()
     {
         var grid = new DataGridView
@@ -245,6 +270,8 @@ internal static class Ui
 
 internal sealed class ButtonPicker : ComboBox
 {
+    internal const string NextProfileName = "次のプロファイルへ切り替え";
+    internal static readonly ButtonId NextProfileChoice = new(Device.Keyboard, -1);
     private sealed record Choice(ButtonId Id, string Label)
     {
         public override string ToString() => Label;
@@ -266,7 +293,7 @@ internal sealed class ButtonPicker : ComboBox
         [0xDE] = "OEM 7（JIS ^）", [0xE2] = "OEM 102（JIS ろ）"
     };
 
-    public ButtonPicker(ShortcutKeys? reserved = null, bool optional = false)
+    public ButtonPicker(ShortcutKeys? reserved = null, bool allowProfileSwitch = false)
     {
         DropDownStyle = ComboBoxStyle.DropDownList;
         IntegralHeight = false;
@@ -279,8 +306,8 @@ internal sealed class ButtonPicker : ComboBox
             .Append(0x10D)
             .Select(code => new ButtonId(Device.Keyboard, code));
         var buttons = keys.Concat(Enumerable.Range(1, 7).Select(code => new ButtonId(Device.Mouse, code)));
-        if (optional)
-            Items.Add(new Choice(default, "未割り当て"));
+        if (allowProfileSwitch)
+            Items.Add(new Choice(NextProfileChoice, NextProfileName));
         Items.AddRange(buttons.Where(id => reserved?.Contains(id) != true)
             .Select(id => new Choice(id, DisplayName(id))).ToArray());
     }

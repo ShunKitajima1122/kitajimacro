@@ -13,7 +13,7 @@ internal sealed class MainWindow : Form
     private readonly Button _delete;
     private readonly RadioButton _normalLayer;
     private readonly RadioButton _skLayer;
-    private readonly ComboBox _profilePicker = Ui.Combo();
+    private readonly ComboBox _profilePicker = new Ui.ProfileComboBox();
     private readonly Button _deleteProfile;
     private readonly Dictionary<string, EditHistory> _history = new(StringComparer.Ordinal);
     private ProfileSet _profiles = ProfileSet.FromLegacy([]);
@@ -75,10 +75,10 @@ internal sealed class MainWindow : Form
         statusRow.Margin = new Padding(0, 0, 0, 13);
         layout.Controls.Add(statusRow, 0, 1);
 
-        _profilePicker.Width = 190;
         _profilePicker.SelectionChangeCommitted += (_, _) => SelectProfile(_profilePicker.SelectedIndex);
         var profileRow = Ui.Row(Ui.Label("プロファイル"), _profilePicker,
             Ui.Button("新規", (_, _) => EditProfile(create: true)),
+            Ui.Button("複製", (_, _) => DuplicateProfile()),
             Ui.Button("名前を変更", (_, _) => EditProfile(create: false)),
             _deleteProfile = Ui.Button("プロファイルを削除", (_, _) => DeleteProfile()));
         profileRow.Margin = new Padding(0, 0, 0, 8);
@@ -162,6 +162,17 @@ internal sealed class MainWindow : Form
         try
         {
             _profiles = BindingStore.LoadProfiles();
+            var shortcuts = engine.Shortcuts;
+            try
+            {
+                _profiles = BindingStore.MigrateProfileShortcut(_profiles, shortcuts);
+                engine.SetShortcuts(shortcuts with { NextProfile = null });
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                ReportError("プロファイル切り替えの割り当てを移行できませんでした。 " + error.Message);
+                _profiles = BindingStore.LoadProfiles();
+            }
             _bindings = _profiles.Profiles[_profiles.Active].Bindings;
             engine.ReplaceBindings(_bindings);
             foreach (var profile in _profiles.Profiles)
@@ -229,6 +240,24 @@ internal sealed class MainWindow : Form
         _notice.ForeColor = Ui.Muted;
     }
 
+    private void DuplicateProfile()
+    {
+        var current = _profiles.Profiles[_profiles.Active];
+        string title = current.Name + " のコピー";
+        string name = title;
+        for (int number = 2; _profiles.Profiles.Any(profile => profile.Name == name); number++)
+            name = $"{title} ({number})";
+        try
+        {
+            ChangeProfiles(new ProfileSet(_profiles.Profiles.Length,
+                [.. _profiles.Profiles, new(name, current.Bindings.ToArray())]));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            ReportError(error.Message);
+        }
+    }
+
     private void EditProfile(bool create)
     {
         var current = _profiles.Profiles[_profiles.Active];
@@ -283,12 +312,8 @@ internal sealed class MainWindow : Form
         dialog.ShowDialog(this);
     }
 
-    private void UpdateShortcutSummary(ShortcutKeys shortcuts)
-    {
+    private void UpdateShortcutSummary(ShortcutKeys shortcuts) =>
         _shortcutSummary.Text = $"有効・停止  {ButtonPicker.DisplayName(shortcuts.Toggle)}    シーケンス停止  {ButtonPicker.DisplayName(shortcuts.Stop)}";
-        if (shortcuts.NextProfile is { } next)
-            _shortcutSummary.Text += $"    次のプロファイル  {ButtonPicker.DisplayName(next)}";
-    }
 
     protected override void OnActivated(EventArgs e)
     {
@@ -329,6 +354,7 @@ internal sealed class MainWindow : Form
             var detail = binding.Behavior switch
             {
                 Behavior.Remap => ButtonPicker.DisplayName(binding.Output),
+                Behavior.NextProfile => ButtonPicker.NextProfileName,
                 Behavior.Shift => "押している間はSKレイヤー",
                 _ => $"{binding.Steps.Length} ステップ  ·  " + (binding switch
                 {
@@ -339,7 +365,8 @@ internal sealed class MainWindow : Form
                 })
             };
             var row = _grid.Rows[_grid.Rows.Add(ButtonPicker.DisplayName(binding.Trigger),
-                Ui.Behaviors.First(item => item.Value == binding.Behavior).Label, detail)];
+                Ui.Behaviors.First(item => item.Value ==
+                    (binding.Behavior == Behavior.NextProfile ? Behavior.Remap : binding.Behavior)).Label, detail)];
             row.Tag = binding;
             if (selection?.Contains(binding) == true)
                 selectedRows.Add(row);

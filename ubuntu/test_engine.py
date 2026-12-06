@@ -210,10 +210,9 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(self.output.events, [(57, True), (57, False)] * 3)
         self.assertFalse(engine.playing)
 
-    def test_profile_shortcut_stops_old_remaps_and_ignores_key_repeat(self):
+    def test_profile_binding_stops_old_remaps_and_ignores_key_repeat(self):
         engine = self.engine
-        engine.set_shortcuts(ShortcutKeys(next_profile=87))
-        engine.replace([Binding(NORMAL, 30, output=48)])
+        engine.replace([Binding(NORMAL, 30, output=48), Binding(NORMAL, 87, "NextProfile")])
         switches = []
 
         def next_profile():
@@ -374,8 +373,19 @@ class SharingTests(unittest.TestCase):
             shortcuts = ShortcutKeys(next_profile=87)
             store.save_shortcuts(shortcuts)
             self.assertEqual(store.load_shortcuts(), shortcuts)
-            with self.assertRaises(ValueError):
-                shortcuts.validate_bindings([Binding(SHIFT, 87, output=57)], str)
+            migrated = store.migrate_profile_shortcut(profiles, shortcuts)
+            self.assertEqual(store.load_shortcuts(), ShortcutKeys())
+            self.assertEqual(store.load_profiles(), migrated)
+            self.assertEqual(store.migrate_profile_shortcut(migrated, shortcuts), migrated)
+            for profile in migrated.profiles:
+                self.assertEqual(profile.bindings[1:], [Binding(NORMAL, 87, "NextProfile"),
+                                                        Binding(SHIFT, 87, "NextProfile")])
+            exported = Path(folder) / "export.json"
+            store.save_exchange(exported, migrated.profiles[0].bindings,
+                                {"KEY_A": 30, "KEY_B": 48, "KEY_F11": 87})
+            self.assertEqual(json.loads(exported.read_text())["version"], 3)
+            self.assertEqual(store.load_exchange(exported, {"KEY_A": 30, "KEY_B": 48, "KEY_F11": 87}),
+                             (migrated.profiles[0].bindings, 0))
 
     def test_shortcuts_are_local_and_reject_conflicting_bindings(self):
         with tempfile.TemporaryDirectory() as folder:

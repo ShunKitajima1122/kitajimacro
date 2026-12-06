@@ -57,7 +57,7 @@ class ShortcutKeys:
     next_profile: int = 0
 
     def contains(self, code):
-        return code == self.toggle or code == self.stop or (self.next_profile != 0 and code == self.next_profile)
+        return code == self.toggle or code == self.stop
 
     def validate(self, allowed):
         if any(type(code) is not int or code not in allowed for code in (self.toggle, self.stop)):
@@ -132,7 +132,7 @@ def validate(bindings, allowed):
             raise ValueError("ホイールには「押している間だけ繰り返す」を指定できません。")
         if binding.behavior == "Shift" and binding.trigger in WHEEL_CODES:
             raise ValueError("ホイールはSKキーに指定できません。")
-        if binding.behavior == "Shift" and binding.layer == NORMAL:
+        if (binding.behavior == "Shift" and binding.layer == NORMAL) or binding.behavior == "NextProfile":
             continue
         if binding.behavior == "Remap" and type(binding.output) is int and binding.output in allowed:
             continue
@@ -221,7 +221,10 @@ class BindingStore:
 
     def save_shortcuts(self, shortcuts):
         shortcuts.validate(self.allowed)
-        save_file(self.shortcuts_path, (json.dumps(asdict(shortcuts), indent=2) + "\n").encode("utf-8"))
+        data = asdict(shortcuts)
+        if not shortcuts.next_profile:
+            del data["next_profile"]
+        save_file(self.shortcuts_path, (json.dumps(data, indent=2) + "\n").encode("utf-8"))
 
     def load_profiles(self):
         try:
@@ -241,6 +244,21 @@ class BindingStore:
         profiles.validate(self.allowed)
         data = dict(active=profiles.active, profiles=[asdict(profile) for profile in profiles.profiles])
         save_file(self.profiles_path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+
+    def migrate_profile_shortcut(self, profiles, shortcuts):
+        key = shortcuts.next_profile
+        if not key:
+            return profiles
+        updated = []
+        for profile in profiles.profiles:
+            layers = {binding.layer for binding in profile.bindings if binding.trigger == key}
+            bindings = [*profile.bindings, *(Binding(layer, key, "NextProfile")
+                                              for layer in (NORMAL, SHIFT) if layer not in layers)]
+            updated.append(Profile(profile.name, bindings))
+        result = ProfileSet(profiles.active, tuple(updated))
+        self.save_profiles(result)
+        self.save_shortcuts(ShortcutKeys(shortcuts.toggle, shortcuts.stop))
+        return result
 
     def load(self):
         try:
@@ -370,13 +388,16 @@ def encode_portable(bindings, codes, allowed):
                     item["shell"] = "sh"
                 record["steps"].append(item)
         records.append(record)
-    version = 2 if any(binding.repeat_count or binding.while_held for binding in bindings) else 1
+    if any(binding.behavior == "NextProfile" for binding in bindings):
+        version = 3
+    else:
+        version = 2 if any(binding.repeat_count or binding.while_held for binding in bindings) else 1
     return {"format": "kitajimacro", "version": version, "bindings": records}
 
 
 def decode_portable(data, codes, allowed):
     version = data.get("version")
-    if data.get("format") != "kitajimacro" or type(version) is not int or version not in {1, 2}:
+    if data.get("format") != "kitajimacro" or type(version) is not int or version not in {1, 2, 3}:
         raise ValueError("対応しているKitajimacro共有形式ではありません。")
     if not isinstance(data.get("bindings"), list):
         raise ValueError("割り当ての形式が不正です。")
@@ -393,6 +414,8 @@ def decode_portable(data, codes, allowed):
         repeat_count, while_held = item.get("repeatCount", 0), item.get("whileHeld", False)
         if version == 1 and (repeat_count or while_held):
             raise ValueError("この実行モードには新しい共有形式が必要です。")
+        if item["behavior"] == "NextProfile" and version < 3:
+            raise ValueError("プロファイル切り替えには新しい共有形式が必要です。")
         commands = [step for step in item["steps"] if step["operation"] == COMMAND]
         if any(step.get("shell") not in {"cmd", "sh"} for step in commands):
             raise ValueError("コマンドの実行環境が不正です。")

@@ -5,7 +5,7 @@ namespace KeyMacro;
 
 internal enum Device { Keyboard, Mouse }
 internal enum Layer { Normal, Shift }
-internal enum Behavior { Remap, Sequence, Shift }
+internal enum Behavior { Remap, Sequence, Shift, NextProfile }
 internal enum Operation { Tap, Down, Up, Hold, Wait, Text, Command }
 
 internal readonly record struct ButtonId(Device Device, int Code)
@@ -49,11 +49,12 @@ internal sealed record Binding(
         ]);
 }
 
-internal readonly record struct ShortcutKeys(ButtonId Toggle, ButtonId Stop, ButtonId? NextProfile = null)
+internal readonly record struct ShortcutKeys(ButtonId Toggle, ButtonId Stop,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ButtonId? NextProfile = null)
 {
     public static readonly ShortcutKeys Defaults = new(ButtonId.F12, ButtonId.Escape);
 
-    public bool Contains(ButtonId button) => button == Toggle || button == Stop || button == NextProfile;
+    public bool Contains(ButtonId button) => button == Toggle || button == Stop;
 
     public void Validate()
     {
@@ -163,6 +164,26 @@ internal static class BindingStore
     {
         profiles.Validate();
         SaveFile(ProfilesPath, JsonSerializer.SerializeToUtf8Bytes(profiles, Json));
+    }
+
+    public static ProfileSet MigrateProfileShortcut(ProfileSet profiles, ShortcutKeys shortcuts)
+    {
+        if (shortcuts.NextProfile is not { } trigger)
+            return profiles;
+
+        var updated = profiles with
+        {
+            Profiles = profiles.Profiles.Select(profile =>
+            {
+                var additions = Enum.GetValues<Layer>()
+                    .Where(layer => !profile.Bindings.Any(binding => binding.Layer == layer && binding.Trigger == trigger))
+                    .Select(layer => new Binding(layer, trigger, Behavior.NextProfile, default, false, []));
+                return profile with { Bindings = [.. profile.Bindings, .. additions] };
+            }).ToArray()
+        };
+        SaveProfiles(updated);
+        SaveShortcuts(shortcuts with { NextProfile = null });
+        return updated;
     }
 
     public static Binding[] Load(string path)

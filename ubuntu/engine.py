@@ -86,10 +86,8 @@ class Engine:
     def run_shortcut(self, code):
         if code == self.shortcuts.toggle:
             self.toggle()
-        elif code == self.shortcuts.stop:
+        else:
             self.stop()
-        elif self.next_profile is not None:
-            self.next_profile()
 
     def replace(self, bindings):
         self.stop(remaps=True)
@@ -153,6 +151,9 @@ class Engine:
                 press.blocked = False
                 self.report(str(error))
                 return False
+        elif binding.behavior == "NextProfile":
+            if self.next_profile is not None:
+                self.next_profile()
         else:
             key = (binding.layer, binding.trigger)
             if key not in self.playing:
@@ -193,6 +194,9 @@ class Engine:
             if binding.behavior == "Sequence":
                 if key not in self.playing:
                     self.playing[key] = Playback(self, key, binding, source)
+            elif binding.behavior == "NextProfile":
+                if self.next_profile is not None:
+                    self.next_profile()
             else:
                 try:
                     self.tap_output(binding.output, count)

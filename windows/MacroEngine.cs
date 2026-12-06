@@ -186,6 +186,9 @@ internal sealed class MacroEngine : IDisposable
                     _pressed[button] = new(true, binding);
                     Enqueue(() => ChangeOutput(binding.Output, true));
                     break;
+                case Behavior.NextProfile:
+                    NextProfileRequested?.Invoke();
+                    break;
                 case Behavior.Sequence:
                     if (binding.WhileHeld)
                         _pressed[button] = new(true, HeldSequence: binding);
@@ -260,6 +263,8 @@ internal sealed class MacroEngine : IDisposable
             {
                 if (binding.Behavior == Behavior.Remap)
                     Enqueue(() => TapOutput(binding.Output, count));
+                else if (binding.Behavior == Behavior.NextProfile)
+                    NextProfileRequested?.Invoke();
                 else
                     Enqueue(() => StartSequence(binding));
             }
@@ -274,10 +279,8 @@ internal sealed class MacroEngine : IDisposable
             ToggleLocked();
             StateChanged?.Invoke();
         }
-        else if (button == _shortcuts.Stop)
-            StopLocked(includeRemaps: false);
         else
-            NextProfileRequested?.Invoke();
+            StopLocked(includeRemaps: false);
     }
 
     public void StopForEditor()

@@ -8,6 +8,7 @@ internal static class PortableSettings
     private const string Format = "kitajimacro";
     private const int LegacyVersion = 1;
     private const int RepeatModesVersion = 2;
+    private const int ProfileActionVersion = 3;
     private const string NativeShell = "cmd";
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -36,10 +37,13 @@ internal static class PortableSettings
             ?? throw new InvalidOperationException("共通キー定義を読み込めません。");
     }
 
-    public static byte[] Encode(Binding[] bindings) =>
-        JsonSerializer.SerializeToUtf8Bytes(new Exchange(Format,
-            bindings.Any(binding => binding.RepeatCount > 0 || binding.WhileHeld) ? RepeatModesVersion : LegacyVersion,
-            bindings.Select(EncodeBinding).ToArray()), Json);
+    public static byte[] Encode(Binding[] bindings)
+    {
+        int version = bindings.Any(binding => binding.Behavior == Behavior.NextProfile) ? ProfileActionVersion
+            : bindings.Any(binding => binding.RepeatCount > 0 || binding.WhileHeld) ? RepeatModesVersion
+            : LegacyVersion;
+        return JsonSerializer.SerializeToUtf8Bytes(new Exchange(Format, version, bindings.Select(EncodeBinding).ToArray()), Json);
+    }
 
     private static PortableBinding EncodeBinding(Binding binding) => new(
         binding.Layer, EncodeButton(binding.Trigger), binding.Behavior,
@@ -52,7 +56,7 @@ internal static class PortableSettings
     public static Binding[] Decode(JsonElement json, out int excluded)
     {
         var exchange = json.Deserialize<Exchange>(Json);
-        if (exchange is null || exchange.Format != Format || exchange.Version is not (LegacyVersion or RepeatModesVersion) || exchange.Bindings is null)
+        if (exchange is null || exchange.Format != Format || exchange.Version is not (LegacyVersion or RepeatModesVersion or ProfileActionVersion) || exchange.Bindings is null)
             throw new InvalidDataException("対応しているKitajimacro共有形式ではありません。");
 
         excluded = 0;
@@ -63,6 +67,8 @@ internal static class PortableSettings
                 throw new InvalidDataException("割り当ての形式が不正です。");
             if (exchange.Version == LegacyVersion && (binding.RepeatCount != 0 || binding.WhileHeld))
                 throw new InvalidDataException("この実行モードには新しい共有形式が必要です。");
+            if (binding.Behavior == Behavior.NextProfile && exchange.Version < ProfileActionVersion)
+                throw new InvalidDataException("プロファイル切り替えには新しい共有形式が必要です。");
             var commands = binding.Steps.Where(step => step.Operation == Operation.Command).ToArray();
             if (commands.Any(step => step.Shell is not ("cmd" or "sh")))
                 throw new InvalidDataException("コマンドの実行環境が不正です。");

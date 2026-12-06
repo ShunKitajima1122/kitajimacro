@@ -15,6 +15,8 @@ from model import (BUTTON_ACTIONS, ESC, MAX_REPEAT_COUNT, NORMAL, SHIFT, TIME_AC
 OPERATIONS = {"Tap": "押して離す", "Down": "押下", "Up": "解放", "Hold": "長押し",
               "Wait": "待機", "Text": "文字入力", "Command": "コマンド実行"}
 BEHAVIORS = {"Remap": "入力の置き換え", "Sequence": "シーケンス", "Shift": "SKキー"}
+NEXT_PROFILE_CHOICE = -1
+NEXT_PROFILE_NAME = "次のプロファイルへ切り替え"
 BUTTONS = sorted(BUTTON_CODES, key=lambda code: (code in MOUSE_CODES or code in WHEEL_CODES, button_label(code).casefold()))
 
 
@@ -37,13 +39,13 @@ def combo(options, selected=None):
     return control
 
 
-def picker(parent, selected=0, trigger=False, optional=False):
+def picker(parent, selected=0, trigger=False, allow_profile_switch=False):
     shortcuts = parent.get_application().engine.shortcuts
     allowed = {code for code in BUTTON_CODES if not shortcuts.contains(code)} if trigger else BUTTON_CODES
     options = [(code, button_label(code)) for code in BUTTONS if code in allowed]
-    if optional:
-        options.insert(0, (0, "未割り当て"))
-    choices = combo(options, selected if optional else selected or None)
+    if allow_profile_switch:
+        options.insert(0, (NEXT_PROFILE_CHOICE, NEXT_PROFILE_NAME))
+    choices = combo(options, selected or None)
     field = Gtk.Box(spacing=8)
     field.pack_start(choices, True, True, 0)
     field.add(button("入力を取得", lambda: capture_input(parent, choices, allowed)))
@@ -222,8 +224,9 @@ def edit_binding(parent, layer, original, sample, save):
     layout = form()
     source_field, source = picker(window, initial.trigger, trigger=True)
     behavior = combo(((key, text) for key, text in BEHAVIORS.items() if key != "Shift" or layer == NORMAL),
-                     initial.behavior)
-    output_field, output = picker(window, initial.output or ecodes["KEY_SPACE"])
+                     "Remap" if initial.behavior == "NextProfile" else initial.behavior)
+    initial_output = NEXT_PROFILE_CHOICE if initial.behavior == "NextProfile" else initial.output or ecodes["KEY_SPACE"]
+    output_field, output = picker(window, initial_output, allow_profile_switch=True)
     form_field(layout, 0, "割り当て元", source_field)
     form_field(layout, 1, "動作", behavior)
     output_name = form_field(layout, 2, "変換先", output_field)
@@ -408,7 +411,10 @@ def edit_binding(parent, layer, original, sample, save):
             run_mode = mode.get_active_id() if current == "Sequence" else "once"
             try:
                 count.update()
-                save(Binding(layer, number(source), current, number(output) if current == "Remap" else 0,
+                target = number(output) if current == "Remap" else 0
+                if target == NEXT_PROFILE_CHOICE:
+                    current, target = "NextProfile", 0
+                save(Binding(layer, number(source), current, target,
                              run_mode == "until-stopped", tuple(steps) if current == "Sequence" else (),
                              count.get_value_as_int() if run_mode == "count" else 0, run_mode == "while-held"))
             except (OSError, ValueError) as error:
@@ -465,6 +471,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.delete_profile_control = button("プロファイルを削除", self.delete_profile)
         for control in (label("プロファイル"), self.profile_picker,
                         button("新規", lambda: self.edit_profile(True)),
+                        button("複製", self.duplicate_profile),
                         button("名前を変更", lambda: self.edit_profile(False)), self.delete_profile_control):
             profile_row.add(control)
         outer.add(profile_row)
@@ -528,6 +535,12 @@ class MainWindow(Gtk.ApplicationWindow):
             self.update_profiles()
             show_message(self, str(error))
 
+    def duplicate_profile(self):
+        try:
+            self.app.duplicate_profile()
+        except (OSError, ValueError) as error:
+            show_message(self, str(error))
+
     def edit_profile(self, create):
         current = self.app.profiles.profiles[self.app.profiles.active].name
         window = dialog(self, "プロファイルを作成" if create else "プロファイルの名前を変更")
@@ -575,11 +588,8 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def update_shortcut_summary(self):
         shortcuts = self.app.engine.shortcuts
-        text = (f"有効・停止  {button_label(shortcuts.toggle)}    "
-                f"シーケンス停止  {button_label(shortcuts.stop)}")
-        if shortcuts.next_profile:
-            text += f"    次のプロファイル  {button_label(shortcuts.next_profile)}"
-        self.shortcut_summary.set_text(text)
+        self.shortcut_summary.set_text(f"有効・停止  {button_label(shortcuts.toggle)}    "
+                                       f"シーケンス停止  {button_label(shortcuts.stop)}")
 
     def edit_shortcuts(self):
         window = dialog(self, "ショートカット設定")
@@ -588,9 +598,7 @@ class MainWindow(Gtk.ApplicationWindow):
         grid = Gtk.Grid(column_spacing=12, row_spacing=8)
         toggle_field, toggle = picker(window, shortcuts.toggle)
         stop_field, stop = picker(window, shortcuts.stop)
-        next_field, next_profile = picker(window, shortcuts.next_profile, optional=True)
-        for row, (name, field) in enumerate((("有効・停止の切り替え", toggle_field), ("シーケンス停止", stop_field),
-                                             ("次のプロファイルへ切り替え", next_field))):
+        for row, (name, field) in enumerate((("有効・停止の切り替え", toggle_field), ("シーケンス停止", stop_field))):
             field.set_hexpand(True)
             grid.attach(label(name), 0, row, 1, 1)
             grid.attach(field, 1, row, 1, 1)
@@ -600,14 +608,13 @@ class MainWindow(Gtk.ApplicationWindow):
             defaults = ShortcutKeys()
             toggle.set_active_id(str(defaults.toggle))
             stop.set_active_id(str(defaults.stop))
-            next_profile.set_active_id("0")
 
         content.add(button("初期値に戻す", reset))
         try:
             window.show_all()
             while window.run() == Gtk.ResponseType.OK:
                 try:
-                    self.app.save_shortcuts(ShortcutKeys(number(toggle), number(stop), number(next_profile)))
+                    self.app.save_shortcuts(ShortcutKeys(number(toggle), number(stop)))
                 except (OSError, ValueError) as error:
                     show_message(window, str(error))
                 else:
@@ -640,13 +647,16 @@ class MainWindow(Gtk.ApplicationWindow):
         for binding in self.current:
             if binding.behavior == "Remap":
                 detail = button_label(binding.output)
+            elif binding.behavior == "NextProfile":
+                detail = NEXT_PROFILE_NAME
             elif binding.behavior == "Shift":
                 detail = "押している間はSKレイヤー"
             else:
                 mode = ("停止入力まで繰り返す" if binding.repeat else "押している間だけ繰り返す" if binding.while_held
                         else f"{binding.repeat_count or 1:,}回")
                 detail = f"{len(binding.steps)} ステップ  ·  {mode}"
-            self.data.append([button_label(binding.trigger), BEHAVIORS[binding.behavior], detail])
+            behavior = "Remap" if binding.behavior == "NextProfile" else binding.behavior
+            self.data.append([button_label(binding.trigger), BEHAVIORS[behavior], detail])
         self.update_selection()
 
     def edit(self, existing=False, sample=False, row=None):
@@ -707,7 +717,7 @@ class MainWindow(Gtk.ApplicationWindow):
         valid, keycode = event.get_keycode()
         code = keycode - 8 if valid else None
         shortcuts = self.app.engine.shortcuts
-        if code == shortcuts.toggle or (shortcuts.next_profile and code == shortcuts.next_profile):
+        if code == shortcuts.toggle:
             if self.toggle_held != code:
                 self.toggle_held = code
                 self.app.engine.run_shortcut(code)
