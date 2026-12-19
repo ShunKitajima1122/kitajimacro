@@ -39,7 +39,6 @@ internal sealed class MainWindow : Form
     private Layer _layer;
     private int _refreshPosted;
 
-    public event Action<string, string, ToolTipIcon>? NotificationRequested;
     public event Action? ProfileChanged;
 
     public string ProfileName => _profiles.Profiles[_profiles.Active].Name;
@@ -208,7 +207,7 @@ internal sealed class MainWindow : Form
             BeginInvoke(() =>
             {
                 if (IsWindowEnabled(Handle) && _profiles.Profiles.Length > 1)
-                    SelectProfile((_profiles.Active + 1) % _profiles.Profiles.Length, notify: true);
+                    SelectProfile((_profiles.Active + 1) % _profiles.Profiles.Length);
             });
         }
         catch (InvalidOperationException) { }
@@ -218,7 +217,7 @@ internal sealed class MainWindow : Form
     [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static extern bool IsWindowEnabled(IntPtr handle);
 
-    private void SelectProfile(int index, bool notify = false)
+    private void SelectProfile(int index)
     {
         if (index < 0 || index >= _profiles.Profiles.Length || index == _profiles.Active)
             return;
@@ -227,12 +226,7 @@ internal sealed class MainWindow : Form
         {
             UpdateProfiles();
             ReportError(error.Message);
-            if (notify)
-                NotificationRequested?.Invoke("プロファイルを切り替えられませんでした", error.Message, ToolTipIcon.Error);
-            return;
         }
-        if (notify)
-            NotificationRequested?.Invoke("プロファイルを切り替えました", _profiles.Profiles[index].Name, ToolTipIcon.Info);
     }
 
     private void ChangeProfiles(ProfileSet profiles)

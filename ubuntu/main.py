@@ -83,16 +83,12 @@ class Application(Gtk.Application):
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
-        GLib.set_application_name("Kitajimacro")
         self.gtk_settings = Gtk.Settings.get_default()
         dark = self.store.load_theme()
         if dark is not None:
             self.apply_theme(dark)
         Gtk.Window.set_default_icon_from_file(str(self.icon))
         self.hold()
-        open_settings = Gio.SimpleAction.new("open-settings", None)
-        open_settings.connect("activate", lambda *_: self.activate())
-        self.add_action(open_settings)
         output = LinuxOutput()
         self.engine = Engine(output, schedule, GLib.source_remove, self.changed, self.report, watch_job, self.next_profile)
         self.backend = InputBackend(output, self.engine, self.editing, self.report)
@@ -207,16 +203,6 @@ class Application(Gtk.Application):
             self.select_profile((self.profiles.active + 1) % len(self.profiles.profiles))
         except (OSError, ValueError) as error:
             self.report(str(error))
-            self.notify("プロファイルを切り替えられませんでした", str(error))
-        else:
-            self.notify("プロファイルを切り替えました", self.profiles.profiles[self.profiles.active].name)
-
-    def notify(self, title, body):
-        notification = Gio.Notification.new(title)
-        notification.set_body(body)
-        notification.set_default_action("app.open-settings")
-        # Reusing the ID replaces the previous banner when switching repeatedly.
-        self.send_notification("profile", notification)
 
     def create_profile(self, name):
         profiles = self.profiles.profiles
