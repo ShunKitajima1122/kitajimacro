@@ -41,6 +41,7 @@ internal sealed class TrayApplication : ApplicationContext
             if (e.Button == MouseButtons.Left)
                 ShowSettings();
         };
+        _icon.BalloonTipClicked += (_, _) => ShowSettings();
 
         _window.FormClosing += OnWindowClosing;
         _window.FormClosed += (_, _) => ExitThread();
@@ -50,6 +51,7 @@ internal sealed class TrayApplication : ApplicationContext
                 _window.Hide();
         };
         _ = _window.Handle;
+        _window.NotificationRequested += ShowNotification;
         _window.Attach(_engine);
         _engine.StateChanged += PostState;
         if (background)
@@ -88,6 +90,12 @@ internal sealed class TrayApplication : ApplicationContext
         if (!IsWindowVisible(_window.Handle))
             ShowWindow(_window.Handle, 5);
         _window.Activate();
+    }
+
+    private void ShowNotification(string title, string text, ToolTipIcon icon)
+    {
+        if (!_exiting)
+            _icon.ShowBalloonTip(3000, title, text, icon);
     }
 
     private void Post(Action action)
@@ -158,6 +166,7 @@ internal sealed class TrayApplication : ApplicationContext
             _openSettings.Unregister(null);
             _exitSignal.Unregister(null);
             _engine.StateChanged -= PostState;
+            _window.NotificationRequested -= ShowNotification;
             _icon.Dispose();
             _trayImage.Dispose();
             _windowImage.Dispose();
