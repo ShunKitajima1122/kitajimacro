@@ -191,6 +191,8 @@ class Application(Gtk.Application):
         if self.window is not None:
             self.window.update_profiles()
             self.window.render()
+        if self.indicator is not None:
+            self.update_title()
         self.report(f"プロファイル「{active.name}」")
 
     def select_profile(self, index):
@@ -271,12 +273,15 @@ class Application(Gtk.Application):
             self.window.notice.set_text(status)
 
     def changed(self):
-        text = "有効" if self.engine.enabled else "停止中"
         if self.indicator is not None:
-            self.indicator.set_title(f"Kitajimacro | {text}")
+            self.update_title()
             self.toggle_item.set_label("マクロを停止" if self.engine.enabled else "マクロを有効にする")
         if self.window is not None:
             self.window.update_state()
+
+    def update_title(self):
+        status = "有効" if self.engine.enabled else "停止中"
+        self.indicator.set_title(f"Kitajimacro | {status} | {self.profiles.profiles[self.profiles.active].name}")
 
     def editing(self):
         return any(window.is_active() for window in self.get_windows())

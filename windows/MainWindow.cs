@@ -40,6 +40,9 @@ internal sealed class MainWindow : Form
     private int _refreshPosted;
 
     public event Action<string, string, ToolTipIcon>? NotificationRequested;
+    public event Action? ProfileChanged;
+
+    public string ProfileName => _profiles.Profiles[_profiles.Active].Name;
 
     private sealed record BindingEdit(Binding[] Before, Binding[] After, Layer Layer,
         Binding[] BeforeSelection, Binding[] AfterSelection);
@@ -195,6 +198,7 @@ internal sealed class MainWindow : Form
         _profilePicker.Items.AddRange(_profiles.Profiles.Select(profile => profile.Name).ToArray());
         _profilePicker.SelectedIndex = _profiles.Active;
         _deleteProfile.Enabled = _profiles.Profiles.Length > 1;
+        ProfileChanged?.Invoke();
     }
 
     private void PostNextProfile()

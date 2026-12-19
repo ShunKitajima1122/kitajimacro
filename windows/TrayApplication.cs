@@ -52,6 +52,7 @@ internal sealed class TrayApplication : ApplicationContext
         };
         _ = _window.Handle;
         _window.NotificationRequested += ShowNotification;
+        _window.ProfileChanged += RefreshState;
         _window.Attach(_engine);
         _engine.StateChanged += PostState;
         if (background)
@@ -120,7 +121,19 @@ internal sealed class TrayApplication : ApplicationContext
         bool enabled = _engine.State.Enabled;
         _toggle.Text = enabled ? "マクロを停止" : "マクロを有効にする";
         string status = enabled ? "有効" : "停止中";
-        _icon.Text = $"{Program.AppName} | {status}";
+        _icon.Text = FitTip($"{Program.AppName} | {status} | {_window.ProfileName}");
+    }
+
+    // NotifyIcon rejects tooltips longer than 127 UTF-16 code units, and profile names have no length limit.
+    private static string FitTip(string text)
+    {
+        const int limit = 127;
+        if (text.Length <= limit)
+            return text;
+        int length = limit - 1;
+        if (char.IsHighSurrogate(text[length - 1]))
+            length--;
+        return text[..length] + "…";
     }
 
     private void RefreshStartup()
@@ -167,6 +180,7 @@ internal sealed class TrayApplication : ApplicationContext
             _exitSignal.Unregister(null);
             _engine.StateChanged -= PostState;
             _window.NotificationRequested -= ShowNotification;
+            _window.ProfileChanged -= RefreshState;
             _icon.Dispose();
             _trayImage.Dispose();
             _windowImage.Dispose();
