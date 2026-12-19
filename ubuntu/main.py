@@ -192,7 +192,7 @@ class Application(Gtk.Application):
             self.window.update_profiles()
             self.window.render()
         if self.indicator is not None:
-            self.update_title()
+            self.update_indicator()
         self.report(f"プロファイル「{active.name}」")
 
     def select_profile(self, index):
@@ -274,14 +274,17 @@ class Application(Gtk.Application):
 
     def changed(self):
         if self.indicator is not None:
-            self.update_title()
+            self.update_indicator()
             self.toggle_item.set_label("マクロを停止" if self.engine.enabled else "マクロを有効にする")
         if self.window is not None:
             self.window.update_state()
 
-    def update_title(self):
+    def update_indicator(self):
         status = "有効" if self.engine.enabled else "停止中"
-        self.indicator.set_title(f"Kitajimacro | {status} | {self.profiles.profiles[self.profiles.active].name}")
+        name = self.profiles.profiles[self.profiles.active].name
+        self.indicator.set_title(f"Kitajimacro | {status} | {name}")
+        # Menus read a single underscore as a mnemonic marker.
+        self.profile_item.set_label(name.replace("_", "__"))
 
     def editing(self):
         return any(window.is_active() for window in self.get_windows())
@@ -295,6 +298,10 @@ class Application(Gtk.Application):
                                                            Indicator.IndicatorCategory.APPLICATION_STATUS,
                                                            str(self.icon.parent))
         menu = Gtk.Menu()
+        self.profile_item = Gtk.MenuItem(label="", use_underline=True)
+        self.profile_item.set_sensitive(False)
+        menu.append(self.profile_item)
+        menu.append(Gtk.SeparatorMenuItem())
         settings_item = Gtk.MenuItem(label="設定を開く")
         settings_item.connect("activate", lambda *_: self.activate())
         menu.append(settings_item)

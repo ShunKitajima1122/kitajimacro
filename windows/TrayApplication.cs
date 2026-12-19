@@ -10,6 +10,7 @@ internal sealed class TrayApplication : ApplicationContext
     private readonly NotifyIcon _icon;
     private readonly Icon _windowImage;
     private readonly Icon _trayImage;
+    private readonly ToolStripMenuItem _profile;
     private readonly ToolStripMenuItem _toggle;
     private readonly ToolStripMenuItem _startup;
     private readonly RegisteredWaitHandle _openSettings;
@@ -23,6 +24,9 @@ internal sealed class TrayApplication : ApplicationContext
         _window = window;
         _engine = engine;
 
+        _profile = new ToolStripMenuItem { Enabled = false };
+        _menu.Items.Add(_profile);
+        _menu.Items.Add(new ToolStripSeparator());
         _menu.Items.Add("設定を開く", null, (_, _) => ShowSettings());
         _toggle = new ToolStripMenuItem("", null, (_, _) => _engine.Toggle());
         _menu.Items.Add(_toggle);
@@ -122,6 +126,8 @@ internal sealed class TrayApplication : ApplicationContext
         _toggle.Text = enabled ? "マクロを停止" : "マクロを有効にする";
         string status = enabled ? "有効" : "停止中";
         _icon.Text = FitTip($"{Program.AppName} | {status} | {_window.ProfileName}");
+        // Menu items treat & as a mnemonic prefix.
+        _profile.Text = _window.ProfileName.Replace("&", "&&");
     }
 
     // NotifyIcon rejects tooltips longer than 127 UTF-16 code units, and profile names have no length limit.
