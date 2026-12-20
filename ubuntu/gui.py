@@ -146,12 +146,16 @@ def form_field(grid, row, name, control):
 def table(columns):
     data = Gtk.ListStore(*([str] * len(columns)))
     view = Gtk.TreeView(model=data, hexpand=True, vexpand=True)
+    last = len(columns) - 1
     for index, title in enumerate(columns):
         cell = Gtk.CellRendererText()
-        cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+        # A column is as wide as its cells' minimum width, which ellipsizing cuts to a few characters.
+        # Only the last column, which takes the remaining space, shortens its text.
+        if index == last:
+            cell.set_property("ellipsize", Pango.EllipsizeMode.END)
         field = Gtk.TreeViewColumn(title, cell, text=index)
         field.set_resizable(True)
-        field.set_expand(index == len(columns) - 1)
+        field.set_expand(index == last)
         view.append_column(field)
     scroll = Gtk.ScrolledWindow(hexpand=True, vexpand=True, shadow_type=Gtk.ShadowType.IN)
     scroll.add(view)
