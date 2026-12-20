@@ -171,6 +171,78 @@ def table(columns):
     return data, view, scroll
 
 
+class LayerTabs(Gtk.Box):
+    """Layer tabs on top of a table, as on Windows. The selected tab shares the table's background and covers
+    the line under the tabs, which is the table's top edge, so the tab and the table read as one piece."""
+
+    STYLE = b"""
+    box.layer-tabs {
+        border-bottom: 1px solid @borders;
+    }
+    button.layer-tab {
+        margin-right: 2px;
+        padding: 4px 12px;
+        border: 1px solid @borders;
+        border-bottom-width: 0;
+        border-radius: 0;
+        background-color: mix(@theme_base_color, @theme_fg_color, 0.07);
+        background-image: none;
+        box-shadow: none;
+        text-shadow: none;
+        color: mix(@theme_fg_color, @theme_base_color, 0.35);
+    }
+    button.layer-tab:hover {
+        background-color: mix(@theme_base_color, @theme_fg_color, 0.035);
+    }
+    button.layer-tab:checked {
+        margin-bottom: -1px;
+        background-color: @theme_base_color;
+        color: @theme_fg_color;
+        font-weight: bold;
+    }
+    scrolledwindow.layer-table {
+        border-top-width: 0;
+    }
+    """
+    style_installed = False
+
+    def __init__(self, layers, table, content, on_change):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        if not LayerTabs.style_installed:
+            provider = Gtk.CssProvider()
+            provider.load_from_data(self.STYLE)
+            Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                                     Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+            LayerTabs.style_installed = True
+        self.on_change = on_change
+        self.tabs = {}
+        row = Gtk.Box()
+        row.get_style_context().add_class("layer-tabs")
+        group = None
+        for layer, text in layers:
+            tab = Gtk.RadioButton.new_with_label_from_widget(group, text)
+            tab.set_mode(False)
+            tab.set_size_request(64, -1)
+            tab.get_style_context().add_class("layer-tab")
+            tab.connect("toggled", self.toggled, layer)
+            row.add(tab)
+            self.tabs[layer] = group = tab
+        self.add(row)
+        table.get_style_context().add_class("layer-table")
+        self.pack_start(content, True, True, 0)
+
+    @property
+    def selected(self):
+        return next(layer for layer, tab in self.tabs.items() if tab.get_active())
+
+    def select(self, layer):
+        self.tabs[layer].set_active(True)
+
+    def toggled(self, tab, layer):
+        if tab.get_active():
+            self.on_change(layer)
+
+
 def selected_rows(view):
     _, paths = view.get_selection().get_selected_rows()
     return sorted(path.get_indices()[0] for path in paths)
@@ -501,18 +573,24 @@ class MainWindow(Gtk.ApplicationWindow):
             profile_row.add(control)
         outer.add(profile_row)
         self.update_profiles()
-        tool_row = Gtk.Box(spacing=7)
-        outer.add(tool_row)
-        self.layer = combo(((NORMAL, "通常レイヤー"), (SHIFT, "SKレイヤー")), NORMAL)
-        self.layer.connect("changed", lambda *_: self.render())
-        tool_row.add(self.layer)
         self.data, self.view, scroll = table(("割り当て元", "動作", "内容"))
         selection = self.view.get_selection()
         selection.set_mode(Gtk.SelectionMode.MULTIPLE)
         selection.connect("changed", lambda *_: self.update_selection())
         self.view.connect("key-press-event", self.list_shortcuts)
         self.view.connect("row-activated", lambda _, path, _column: self.edit(existing=True, row=path.get_indices()[0]))
-        outer.pack_start(scroll, True, True, 0)
+        self.empty = Gtk.Label(label="このレイヤーには割り当てがありません", halign=Gtk.Align.CENTER,
+                               valign=Gtk.Align.CENTER, no_show_all=True)
+        self.empty.get_style_context().add_class("dim-label")
+        # Centers the message in the rows' area below the column headers.
+        self.view.connect("size-allocate", lambda view, _: self.empty.set_margin_top(
+            view.convert_bin_window_to_widget_coords(0, 0)[1]))
+        content = Gtk.Overlay()
+        content.add(scroll)
+        content.add_overlay(self.empty)
+        content.set_overlay_pass_through(self.empty, True)
+        self.layers = LayerTabs(((NORMAL, "通常"), (SHIFT, "SK")), scroll, content, lambda _layer: self.render())
+        outer.pack_start(self.layers, True, True, 0)
 
         binding_row = Gtk.Box(spacing=7)
         self.edit_control = icon_button("document-edit-symbolic", "割り当てを編集", lambda: self.edit(existing=True))
@@ -664,7 +742,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.delete_control.set_sensitive(bool(selected))
 
     def render(self):
-        layer = self.layer.get_active_id()
+        layer = self.layers.selected
         self.current = sorted((item for item in self.app.bindings if item.layer == layer),
                               key=lambda item: button_label(item.trigger))
         self.data.clear()
@@ -682,13 +760,14 @@ class MainWindow(Gtk.ApplicationWindow):
             behavior = "Remap" if binding.behavior == "NextProfile" else binding.behavior
             self.data.append([button_label(binding.trigger), BEHAVIORS[behavior], detail])
         self.update_selection()
+        self.empty.set_visible(not self.current)
 
     def edit(self, existing=False, sample=False, row=None):
         selected = selected_row(self.view) if row is None else row
         if existing and selected < 0:
             return
         original = self.current[selected] if existing else None
-        edit_binding(self, self.layer.get_active_id(), original, sample,
+        edit_binding(self, self.layers.selected, original, sample,
                      lambda binding: self.save([item for item in self.app.bindings if item != original] + [binding],
                                                [binding]))
 
@@ -708,7 +787,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if pause and self.app.engine.enabled:
                 self.app.engine.toggle()
             return
-        edit = BindingEdit(self.app.bindings, bindings, self.layer.get_active_id(), self.selected_bindings(), selection)
+        edit = BindingEdit(self.app.bindings, bindings, self.layers.selected, self.selected_bindings(), selection)
         self.apply(edit.after, edit.layer, edit.after_selection, pause)
         self.undo.append(edit)
         self.redo.clear()
@@ -729,7 +808,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.app.save(bindings)
         if pause and self.app.engine.enabled:
             self.app.engine.toggle()
-        self.layer.set_active_id(layer)
+        self.layers.select(layer)
         selector = self.view.get_selection()
         selector.unselect_all()
         for index, item in enumerate(self.current):

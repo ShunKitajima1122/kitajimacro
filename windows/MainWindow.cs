@@ -101,8 +101,8 @@ internal sealed class MainWindow : Form
         layout.Controls.Add(profileRow, 0, 2);
 
         var layerTabs = Ui.Row(
-            _normalLayer = LayerSelector("通常レイヤー", Layer.Normal),
-            _skLayer = LayerSelector("SKレイヤー", Layer.Shift));
+            _normalLayer = LayerSelector("通常", Layer.Normal),
+            _skLayer = LayerSelector("SK", Layer.Shift));
         layout.Controls.Add(layerTabs, 0, 3);
 
         _grid.MultiSelect = true;
@@ -339,7 +339,7 @@ internal sealed class MainWindow : Form
     {
         var button = new Ui.LayerTab
         {
-            Text = text, MinimumSize = new Size(110, 36), Margin = new Padding(0, 0, 2, 0), Checked = layer == Layer.Normal
+            Text = text, MinimumSize = new Size(64, 36), Margin = new Padding(0, 0, 2, 0), Checked = layer == Layer.Normal
         };
         button.CheckedChanged += (_, _) =>
         {
