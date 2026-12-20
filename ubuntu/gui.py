@@ -472,12 +472,23 @@ class MainWindow(Gtk.ApplicationWindow):
         self.toggle = icon_button("media-playback-start-symbolic", "有効にする", app.engine.toggle)
         self.toggle.get_style_context().add_class("suggested-action")
         header.pack_end(self.toggle, False, False, 0)
+        # The file and display tools sit beside the on/off button, a little apart from it.
+        tools = Gtk.Box(spacing=8, valign=Gtk.Align.CENTER, margin_end=10)
+        tools.add(icon_button("document-save-symbolic", "エクスポート", self.export_file))
+        tools.add(icon_button("folder-open-symbolic", "インポート", self.import_file))
+        tools.add(icon_button("input-keyboard-symbolic", "ショートカット設定", self.edit_shortcuts))
+        self.theme_toggle = icon_button(*self.theme_toggle_icon(), self.toggle_theme)
+        tools.add(self.theme_toggle)
+        tools.add(icon_button("view-refresh-symbolic", "入力デバイスを再接続", app.connect_devices))
+        header.pack_end(tools, False, False, 0)
         outer.add(header)
         self.state = label("")
         outer.add(self.state)
         profile_row = Gtk.Box(spacing=7)
         self.profile_picker = Gtk.ComboBoxText()
         self.profile_picker.set_size_request(190, -1)
+        # Keeps the profile name apart from the profile buttons that follow it.
+        self.profile_picker.set_margin_end(9)
         for renderer in self.profile_picker.get_cells():
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
         self.profile_picker.connect("changed", self.select_profile)
@@ -495,11 +506,6 @@ class MainWindow(Gtk.ApplicationWindow):
         self.layer = combo(((NORMAL, "通常レイヤー"), (SHIFT, "SKレイヤー")), NORMAL)
         self.layer.connect("changed", lambda *_: self.render())
         tool_row.add(self.layer)
-        self.edit_control = icon_button("document-edit-symbolic", "割り当てを編集", lambda: self.edit(existing=True))
-        self.delete_control = icon_button("user-trash-symbolic", "割り当てを削除", self.remove)
-        for control in (icon_button("list-add-symbolic", "割り当てを追加", self.edit), self.edit_control,
-                        self.delete_control, icon_button("emoji-objects-symbolic", "例を追加", lambda: self.edit(sample=True))):
-            tool_row.add(control)
         self.data, self.view, scroll = table(("割り当て元", "動作", "内容"))
         selection = self.view.get_selection()
         selection.set_mode(Gtk.SelectionMode.MULTIPLE)
@@ -508,14 +514,13 @@ class MainWindow(Gtk.ApplicationWindow):
         self.view.connect("row-activated", lambda _, path, _column: self.edit(existing=True, row=path.get_indices()[0]))
         outer.pack_start(scroll, True, True, 0)
 
-        footer = Gtk.Box(spacing=8)
-        footer.add(icon_button("document-save-symbolic", "エクスポート", self.export_file))
-        footer.add(icon_button("folder-open-symbolic", "インポート", self.import_file))
-        footer.add(icon_button("input-keyboard-symbolic", "ショートカット設定", self.edit_shortcuts))
-        self.theme_toggle = icon_button(*self.theme_toggle_icon(), self.toggle_theme)
-        footer.add(self.theme_toggle)
-        footer.add(icon_button("view-refresh-symbolic", "入力デバイスを再接続", app.connect_devices))
-        outer.add(footer)
+        binding_row = Gtk.Box(spacing=7)
+        self.edit_control = icon_button("document-edit-symbolic", "割り当てを編集", lambda: self.edit(existing=True))
+        self.delete_control = icon_button("user-trash-symbolic", "割り当てを削除", self.remove)
+        for control in (icon_button("list-add-symbolic", "割り当てを追加", self.edit), self.edit_control,
+                        self.delete_control, icon_button("emoji-objects-symbolic", "例を追加", lambda: self.edit(sample=True))):
+            binding_row.add(control)
+        outer.add(binding_row)
         self.shortcut_summary = label("")
         self.shortcut_summary.set_line_wrap(True)
         outer.add(self.shortcut_summary)

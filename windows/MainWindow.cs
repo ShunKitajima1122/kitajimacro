@@ -11,8 +11,8 @@ internal sealed class MainWindow : Form
     private readonly DataGridView _grid = Ui.Grid();
     private readonly Button _edit;
     private readonly Button _delete;
-    private readonly RadioButton _normalLayer;
-    private readonly RadioButton _skLayer;
+    private readonly Ui.LayerTab _normalLayer;
+    private readonly Ui.LayerTab _skLayer;
     private readonly ComboBox _profilePicker = new Ui.ProfileComboBox();
     private readonly Button _deleteProfile;
     private readonly Dictionary<string, EditHistory> _history = new(StringComparer.Ordinal);
@@ -64,16 +64,27 @@ internal sealed class MainWindow : Form
             layout.RowStyles.Add(size == SizeType.Percent ? new RowStyle(size, 100) : new RowStyle(size));
         Controls.Add(layout);
 
-        var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, Margin = new Padding(0, 0, 0, 13) };
+        var header = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 13) };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var title = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Margin = Padding.Empty };
         title.Controls.Add(Ui.Label(Program.AppName, Ui.Title));
         title.Controls.Add(Ui.Label("キーとマウスの割り当て", muted: true));
         header.Controls.Add(title, 0, 0);
+        var tools = Ui.Row(
+            Ui.IconButton(Ui.Glyph.Save, "エクスポート", _tips, (_, _) => ExportBindings()),
+            Ui.IconButton(Ui.Glyph.Open, "インポート", _tips, (_, _) => ImportBindings()),
+            Ui.IconButton(Ui.Glyph.Keyboard, "ショートカット設定", _tips, (_, _) => EditShortcuts()),
+            _themeToggle = Ui.IconButton(ThemeToggleGlyph(), ThemeToggleText(), _tips, (_, _) => ToggleTheme()));
+        // Centered beside the on/off button, with a wider gap than between the tools themselves.
+        tools.Dock = DockStyle.None;
+        tools.Anchor = AnchorStyles.Right;
+        tools.Margin = new Padding(0, 0, 12, 0);
+        header.Controls.Add(tools, 1, 0);
         _toggle = Ui.IconButton(Ui.Glyph.Play, "有効にする", _tips, (_, _) => _engine?.Toggle(), primary: true);
         _toggle.Anchor = AnchorStyles.Right;
-        header.Controls.Add(_toggle, 1, 0);
+        header.Controls.Add(_toggle, 2, 0);
         layout.Controls.Add(header, 0, 0);
 
         var statusRow = Ui.Row(_state, _layerState);
@@ -89,22 +100,10 @@ internal sealed class MainWindow : Form
         profileRow.Margin = new Padding(0, 0, 0, 8);
         layout.Controls.Add(profileRow, 0, 2);
 
-        var toolbar = Ui.Row(
+        var layerTabs = Ui.Row(
             _normalLayer = LayerSelector("通常レイヤー", Layer.Normal),
-            _skLayer = LayerSelector("SKレイヤー", Layer.Shift),
-            Ui.IconButton(Ui.Glyph.Add, "割り当てを追加", _tips, (_, _) => EditBinding(null, false)),
-            _edit = Ui.IconButton(Ui.Glyph.Edit, "割り当てを編集", _tips, (_, _) => EditBinding(Selected, false)),
-            _delete = Ui.IconButton(Ui.Glyph.Delete, "割り当てを削除", _tips, (_, _) => DeleteBindings()),
-            Ui.IconButton(Ui.Glyph.Lightbulb, "例を追加", _tips, (_, _) => EditBinding(null, true)));
-        // The layer tabs reach down to the table to show that they switch it; the other buttons stop short of it.
-        _skLayer.Margin = new Padding(0, 0, 16, 0);
-        foreach (Control control in toolbar.Controls)
-        {
-            if (control is not Ui.LayerTab)
-                control.Margin = new Padding(0, 4, 8, 4);
-        }
-        toolbar.Margin = Padding.Empty;
-        layout.Controls.Add(toolbar, 0, 3);
+            _skLayer = LayerSelector("SKレイヤー", Layer.Shift));
+        layout.Controls.Add(layerTabs, 0, 3);
 
         _grid.MultiSelect = true;
         _grid.AddColumn("割り当て元", 27);
@@ -116,16 +115,15 @@ internal sealed class MainWindow : Form
             if (e.RowIndex >= 0 && _grid.Rows[e.RowIndex].Tag is Binding binding)
                 EditBinding(binding, false);
         };
-        _grid.Margin = Padding.Empty;
         _grid.Paint += PaintEmpty;
-        layout.Controls.Add(_grid, 0, 4);
-        var exchange = Ui.Row(
-            Ui.IconButton(Ui.Glyph.Save, "エクスポート", _tips, (_, _) => ExportBindings()),
-            Ui.IconButton(Ui.Glyph.Open, "インポート", _tips, (_, _) => ImportBindings()),
-            Ui.IconButton(Ui.Glyph.Keyboard, "ショートカット設定", _tips, (_, _) => EditShortcuts()),
-            _themeToggle = Ui.IconButton(ThemeToggleGlyph(), ThemeToggleText(), _tips, (_, _) => ToggleTheme()));
-        exchange.Margin = new Padding(0, 8, 0, 0);
-        layout.Controls.Add(exchange, 0, 5);
+        layout.Controls.Add(new Ui.TabFrame(_grid, _normalLayer, _skLayer), 0, 4);
+        var bindingTools = Ui.Row(
+            Ui.IconButton(Ui.Glyph.Add, "割り当てを追加", _tips, (_, _) => EditBinding(null, false)),
+            _edit = Ui.IconButton(Ui.Glyph.Edit, "割り当てを編集", _tips, (_, _) => EditBinding(Selected, false)),
+            _delete = Ui.IconButton(Ui.Glyph.Delete, "割り当てを削除", _tips, (_, _) => DeleteBindings()),
+            Ui.IconButton(Ui.Glyph.Lightbulb, "例を追加", _tips, (_, _) => EditBinding(null, true)));
+        bindingTools.Margin = new Padding(0, 8, 0, 0);
+        layout.Controls.Add(bindingTools, 0, 5);
         layout.Controls.Add(_shortcutSummary, 0, 6);
         layout.ClientSizeChanged += (_, _) => _shortcutSummary.MaximumSize = new Size(
             Math.Max(1, layout.ClientSize.Width - layout.Padding.Horizontal - _shortcutSummary.Margin.Horizontal), 0);
@@ -337,11 +335,11 @@ internal sealed class MainWindow : Form
         _engine?.StopForEditor();
     }
 
-    private RadioButton LayerSelector(string text, Layer layer)
+    private Ui.LayerTab LayerSelector(string text, Layer layer)
     {
         var button = new Ui.LayerTab
         {
-            Text = text, MinimumSize = new Size(110, 42), Margin = new Padding(0, 0, 2, 0), Checked = layer == Layer.Normal
+            Text = text, MinimumSize = new Size(110, 36), Margin = new Padding(0, 0, 2, 0), Checked = layer == Layer.Normal
         };
         button.CheckedChanged += (_, _) =>
         {

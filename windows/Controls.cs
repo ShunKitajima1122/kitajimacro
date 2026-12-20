@@ -14,6 +14,9 @@ internal static class Ui
     private static Color Surface => Dark ? Color.FromArgb(35, 41, 54) : Color.White;
     private static Color Border => Dark ? Color.FromArgb(76, 89, 113) : Color.FromArgb(205, 214, 229);
     private static Color Selected => Dark ? Color.FromArgb(53, 74, 118) : Color.FromArgb(218, 230, 255);
+    private static Color HeaderBack => Dark ? Color.FromArgb(43, 52, 70) : Color.FromArgb(235, 240, 249);
+    private static Color TabIdle => Dark ? Color.FromArgb(31, 36, 47) : Color.FromArgb(225, 230, 239);
+    private static Color TabHover => Dark ? Color.FromArgb(37, 44, 59) : Color.FromArgb(230, 235, 245);
 
     private sealed class StyledButton(bool primary) : Button
     {
@@ -46,26 +49,95 @@ internal static class Ui
         public void ApplyColors() => ForeColor = muted ? Muted : Ink;
     }
 
-    // A layer selector drawn as a tab. Its bottom edge stays open so that it joins the table below it.
+    // A layer selector drawn as a tab. The selected tab takes the color of the table's header row
+    // and TabFrame leaves the table's border open beneath it, so the two read as one piece.
     internal sealed class LayerTab : RadioButton
     {
+        private bool _hover;
+
         public LayerTab()
         {
             Appearance = Appearance.Button;
             FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
             TextAlign = ContentAlignment.MiddleCenter;
             AutoSize = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e)
+        {
+            _hover = true;
+            Invalidate();
+            base.OnMouseEnter(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hover = false;
+            Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnCheckedChanged(EventArgs e)
+        {
+            Invalidate();
+            base.OnCheckedChanged(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Checked ? HeaderBack : _hover ? TabHover : TabIdle);
+            using var border = new Pen(Border);
+            e.Graphics.DrawLines(border, new Point[]
+            {
+                new(0, Height - 1), new(0, 0), new(Width - 1, 0), new(Width - 1, Height - 1)
+            });
+            TextRenderer.DrawText(e.Graphics, Text, Checked ? Bold : Font, ClientRectangle, Checked ? Ink : Muted,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+            if (Focused && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -4, -4));
+        }
+    }
+
+    // Hosts the table under the layer tabs and draws its border in place of the grid's own,
+    // leaving the top edge open beneath the selected tab.
+    internal sealed class TabFrame : Panel
+    {
+        private readonly LayerTab[] _tabs;
+
+        public TabFrame(DataGridView grid, params LayerTab[] tabs)
+        {
+            _tabs = tabs;
+            Dock = DockStyle.Fill;
+            Margin = Padding.Empty;
+            Padding = new Padding(1);
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
+            grid.BorderStyle = BorderStyle.None;
+            grid.Dock = DockStyle.Fill;
+            // The frame is the header row's top and left edge; header cells keep only their dividers.
+            grid.AdvancedColumnHeadersBorderStyle.Top = DataGridViewAdvancedCellBorderStyle.None;
+            grid.AdvancedColumnHeadersBorderStyle.Left = DataGridViewAdvancedCellBorderStyle.None;
+            grid.AdvancedColumnHeadersBorderStyle.Right = DataGridViewAdvancedCellBorderStyle.Single;
+            grid.AdvancedColumnHeadersBorderStyle.Bottom = DataGridViewAdvancedCellBorderStyle.Single;
+            Controls.Add(grid);
+            foreach (var tab in tabs)
+            {
+                tab.CheckedChanged += (_, _) => Invalidate();
+                tab.LocationChanged += (_, _) => Invalidate();
+                tab.SizeChanged += (_, _) => Invalidate();
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            using var border = new Pen(FlatAppearance.BorderColor);
-            e.Graphics.DrawLines(border, new Point[]
-            {
-                new(0, Height - 1), new(0, 0), new(Width - 1, 0), new(Width - 1, Height - 1)
-            });
+            using var border = new Pen(Border);
+            e.Graphics.DrawRectangle(border, 0, 0, Width - 1, Height - 1);
+            if (_tabs.FirstOrDefault(tab => tab.Checked) is not { } selected)
+                return;
+            var tab = RectangleToClient(selected.RectangleToScreen(selected.ClientRectangle));
+            using var opening = new Pen(HeaderBack);
+            e.Graphics.DrawLine(opening, Math.Max(1, tab.Left + 1), 0, Math.Min(Width - 2, tab.Right - 2), 0);
         }
     }
 
@@ -143,12 +215,6 @@ internal static class Ui
                 break;
             case StyledLabel label:
                 label.ApplyColors();
-                break;
-            case RadioButton { Appearance: Appearance.Button } radio:
-                radio.BackColor = Surface;
-                radio.ForeColor = Ink;
-                radio.FlatAppearance.BorderColor = Border;
-                radio.FlatAppearance.CheckedBackColor = Selected;
                 break;
             case ProfileComboBox combo:
                 combo.ApplyColors();
@@ -259,7 +325,8 @@ internal static class Ui
             IntegralHeight = false;
             DropDownHeight = 320;
             Width = 190;
-            Margin = new Padding(0, 3, 0, 3);
+            // Keeps the profile name apart from the profile buttons that follow it.
+            Margin = new Padding(0, 3, 16, 3);
         }
 
         public void ApplyColors()
@@ -295,7 +362,7 @@ internal static class Ui
     {
         grid.BackgroundColor = Surface;
         grid.GridColor = Dark ? Color.FromArgb(53, 62, 79) : Color.FromArgb(227, 231, 241);
-        grid.ColumnHeadersDefaultCellStyle.BackColor = Dark ? Color.FromArgb(43, 52, 70) : Color.FromArgb(235, 240, 249);
+        grid.ColumnHeadersDefaultCellStyle.BackColor = HeaderBack;
         grid.ColumnHeadersDefaultCellStyle.ForeColor = Ink;
         grid.DefaultCellStyle.BackColor = Surface;
         grid.DefaultCellStyle.ForeColor = Ink;
