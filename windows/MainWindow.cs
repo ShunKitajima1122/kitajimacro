@@ -96,7 +96,14 @@ internal sealed class MainWindow : Form
             _edit = Ui.IconButton(Ui.Glyph.Edit, "割り当てを編集", _tips, (_, _) => EditBinding(Selected, false)),
             _delete = Ui.IconButton(Ui.Glyph.Delete, "割り当てを削除", _tips, (_, _) => DeleteBindings()),
             Ui.IconButton(Ui.Glyph.Lightbulb, "例を追加", _tips, (_, _) => EditBinding(null, true)));
-        toolbar.Margin = new Padding(0, 0, 0, 8);
+        // The layer tabs reach down to the table to show that they switch it; the other buttons stop short of it.
+        _skLayer.Margin = new Padding(0, 0, 16, 0);
+        foreach (Control control in toolbar.Controls)
+        {
+            if (control is not Ui.LayerTab)
+                control.Margin = new Padding(0, 4, 8, 4);
+        }
+        toolbar.Margin = Padding.Empty;
         layout.Controls.Add(toolbar, 0, 3);
 
         _grid.MultiSelect = true;
@@ -332,11 +339,9 @@ internal sealed class MainWindow : Form
 
     private RadioButton LayerSelector(string text, Layer layer)
     {
-        var button = new RadioButton
+        var button = new Ui.LayerTab
         {
-            Text = text, Appearance = Appearance.Button, AutoSize = true, MinimumSize = new Size(110, 34),
-            TextAlign = ContentAlignment.MiddleCenter, Margin = new Padding(0, 0, 8, 0),
-            FlatStyle = FlatStyle.Flat, Checked = layer == Layer.Normal
+            Text = text, MinimumSize = new Size(110, 42), Margin = new Padding(0, 0, 2, 0), Checked = layer == Layer.Normal
         };
         button.CheckedChanged += (_, _) =>
         {

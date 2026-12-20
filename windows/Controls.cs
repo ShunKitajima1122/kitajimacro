@@ -45,6 +45,30 @@ internal static class Ui
     {
         public void ApplyColors() => ForeColor = muted ? Muted : Ink;
     }
+
+    // A layer selector drawn as a tab. Its bottom edge stays open so that it joins the table below it.
+    internal sealed class LayerTab : RadioButton
+    {
+        public LayerTab()
+        {
+            Appearance = Appearance.Button;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            TextAlign = ContentAlignment.MiddleCenter;
+            AutoSize = true;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            using var border = new Pen(FlatAppearance.BorderColor);
+            e.Graphics.DrawLines(border, new Point[]
+            {
+                new(0, Height - 1), new(0, 0), new(Width - 1, 0), new(Width - 1, Height - 1)
+            });
+        }
+    }
+
     internal static readonly Font Body = new("Yu Gothic UI", 10F);
     internal static readonly Font Bold = new("Yu Gothic UI", 10F, FontStyle.Bold);
     internal static readonly Font Title = new("Yu Gothic UI", 23F, FontStyle.Bold);
