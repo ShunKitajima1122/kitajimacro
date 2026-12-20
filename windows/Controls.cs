@@ -104,6 +104,7 @@ internal static class Ui
                 break;
             case DataGridView grid:
                 ApplyGridColors(grid);
+                ApplyNativeTheme(grid);
                 break;
         }
         foreach (Control child in control.Controls)
@@ -111,8 +112,21 @@ internal static class Ui
         control.Invalidate();
     }
 
+    // WinForms gives a grid and its scroll bars the dark native theme only when their handles are
+    // created, so switching modes afterwards would leave the scroll bars in the previous mode.
+    private static void ApplyNativeTheme(Control control)
+    {
+        if (control.IsHandleCreated)
+            SetWindowTheme(control.Handle, Dark ? "DarkMode_Explorer" : null, null);
+        foreach (Control child in control.Controls)
+            ApplyNativeTheme(child);
+    }
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr handle, int attribute, in int value, int size);
+
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr handle, string? subAppName, string? subIdList);
 
     internal static FlowLayoutPanel Row(params Control[] children)
     {
