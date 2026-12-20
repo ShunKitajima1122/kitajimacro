@@ -16,6 +16,7 @@ internal sealed class MainWindow : Form
     private readonly ComboBox _profilePicker = new Ui.ProfileComboBox();
     private readonly Button _deleteProfile;
     private readonly Dictionary<string, EditHistory> _history = new(StringComparer.Ordinal);
+    private readonly ToolTip _tips = new();
     private ProfileSet _profiles = ProfileSet.FromLegacy([]);
 
     private EditHistory History
@@ -70,7 +71,7 @@ internal sealed class MainWindow : Form
         title.Controls.Add(Ui.Label(Program.AppName, Ui.Title));
         title.Controls.Add(Ui.Label("キーとマウスの割り当て", muted: true));
         header.Controls.Add(title, 0, 0);
-        _toggle = Ui.Button("有効にする", (_, _) => _engine?.Toggle(), primary: true);
+        _toggle = Ui.IconButton(Ui.Glyph.Play, "有効にする", _tips, (_, _) => _engine?.Toggle(), primary: true);
         _toggle.Anchor = AnchorStyles.Right;
         header.Controls.Add(_toggle, 1, 0);
         layout.Controls.Add(header, 0, 0);
@@ -81,20 +82,20 @@ internal sealed class MainWindow : Form
 
         _profilePicker.SelectionChangeCommitted += (_, _) => SelectProfile(_profilePicker.SelectedIndex);
         var profileRow = Ui.Row(Ui.Label("プロファイル"), _profilePicker,
-            Ui.Button("新規", (_, _) => EditProfile(create: true)),
-            Ui.Button("複製", (_, _) => DuplicateProfile()),
-            Ui.Button("名前を変更", (_, _) => EditProfile(create: false)),
-            _deleteProfile = Ui.Button("プロファイルを削除", (_, _) => DeleteProfile()));
+            Ui.IconButton(Ui.Glyph.Add, "新しいプロファイル", _tips, (_, _) => EditProfile(create: true)),
+            Ui.IconButton(Ui.Glyph.Copy, "プロファイルを複製", _tips, (_, _) => DuplicateProfile()),
+            Ui.IconButton(Ui.Glyph.Edit, "プロファイルの名前を変更", _tips, (_, _) => EditProfile(create: false)),
+            _deleteProfile = Ui.IconButton(Ui.Glyph.Delete, "プロファイルを削除", _tips, (_, _) => DeleteProfile()));
         profileRow.Margin = new Padding(0, 0, 0, 8);
         layout.Controls.Add(profileRow, 0, 2);
 
         var toolbar = Ui.Row(
             _normalLayer = LayerSelector("通常レイヤー", Layer.Normal),
             _skLayer = LayerSelector("SKレイヤー", Layer.Shift),
-            Ui.Button("＋ 追加", (_, _) => EditBinding(null, false)),
-            _edit = Ui.Button("編集", (_, _) => EditBinding(Selected, false)),
-            _delete = Ui.Button("削除", (_, _) => DeleteBindings()),
-            Ui.Button("例を追加", (_, _) => EditBinding(null, true)));
+            Ui.IconButton(Ui.Glyph.Add, "割り当てを追加", _tips, (_, _) => EditBinding(null, false)),
+            _edit = Ui.IconButton(Ui.Glyph.Edit, "割り当てを編集", _tips, (_, _) => EditBinding(Selected, false)),
+            _delete = Ui.IconButton(Ui.Glyph.Delete, "割り当てを削除", _tips, (_, _) => DeleteBindings()),
+            Ui.IconButton(Ui.Glyph.Lightbulb, "例を追加", _tips, (_, _) => EditBinding(null, true)));
         toolbar.Margin = new Padding(0, 0, 0, 8);
         layout.Controls.Add(toolbar, 0, 3);
 
@@ -112,9 +113,10 @@ internal sealed class MainWindow : Form
         _grid.Paint += PaintEmpty;
         layout.Controls.Add(_grid, 0, 4);
         var exchange = Ui.Row(
-            Ui.Button("エクスポート", (_, _) => ExportBindings()), Ui.Button("インポート", (_, _) => ImportBindings()),
-            Ui.Button("ショートカット設定", (_, _) => EditShortcuts()),
-            _themeToggle = Ui.Button(ThemeToggleText(), (_, _) => ToggleTheme()));
+            Ui.IconButton(Ui.Glyph.Save, "エクスポート", _tips, (_, _) => ExportBindings()),
+            Ui.IconButton(Ui.Glyph.Open, "インポート", _tips, (_, _) => ImportBindings()),
+            Ui.IconButton(Ui.Glyph.Keyboard, "ショートカット設定", _tips, (_, _) => EditShortcuts()),
+            _themeToggle = Ui.IconButton(ThemeToggleGlyph(), ThemeToggleText(), _tips, (_, _) => ToggleTheme()));
         exchange.Margin = new Padding(0, 8, 0, 0);
         layout.Controls.Add(exchange, 0, 5);
         layout.Controls.Add(_shortcutSummary, 0, 6);
@@ -127,7 +129,9 @@ internal sealed class MainWindow : Form
         RefreshGrid();
     }
 
-    private static string ThemeToggleText() => Ui.Dark ? "ライトモード" : "ダークモード";
+    private static string ThemeToggleText() => Ui.Dark ? "ライトモードに切り替え" : "ダークモードに切り替え";
+
+    private static string ThemeToggleGlyph() => Ui.Dark ? Ui.Glyph.Sun : Ui.Glyph.Moon;
 
     private void ToggleTheme()
     {
@@ -138,7 +142,7 @@ internal sealed class MainWindow : Form
             BindingStore.SaveTheme(dark);
             Application.SetColorMode(dark ? SystemColorMode.Dark : SystemColorMode.Classic);
             Ui.ApplyTheme(this);
-            _themeToggle.Text = ThemeToggleText();
+            Ui.SetIcon(_themeToggle, ThemeToggleGlyph(), ThemeToggleText(), _tips);
             RefreshState();
             if (wasError)
                 _notice.ForeColor = Ui.Error;
@@ -563,7 +567,7 @@ internal sealed class MainWindow : Form
         if (_engine is null)
             return;
         var (enabled, shift) = _engine.State;
-        _toggle.Text = enabled ? "停止する" : "有効にする";
+        Ui.SetIcon(_toggle, enabled ? Ui.Glyph.Stop : Ui.Glyph.Play, enabled ? "停止する" : "有効にする", _tips);
         _state.Text = enabled ? "● 有効" : "○ 停止中";
         _state.ForeColor = enabled ? Ui.Success : Ui.Muted;
         _layerState.Text = enabled ? (shift ? "SKレイヤーで動作中" : "設定画面の外で通常レイヤーが動作します") : "";

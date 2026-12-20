@@ -48,6 +48,16 @@ internal static class Ui
     internal static readonly Font Body = new("Yu Gothic UI", 10F);
     internal static readonly Font Bold = new("Yu Gothic UI", 10F, FontStyle.Bold);
     internal static readonly Font Title = new("Yu Gothic UI", 23F, FontStyle.Bold);
+    // Windows 11 ships Segoe Fluent Icons; Windows 10 has Segoe MDL2 Assets with the same code points.
+    private static readonly Font Icons = new(
+        FontFamily.Families.Any(family => family.Name == "Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets", 12F);
+
+    internal static class Glyph
+    {
+        internal const string Add = "\uE710", Edit = "\uE70F", Delete = "\uE74D", Copy = "\uE8C8",
+            Play = "\uE768", Stop = "\uE71A", Save = "\uE74E", Open = "\uE838", Keyboard = "\uE765",
+            Sun = "\uE706", Moon = "\uE708", Lightbulb = "\uE82F";
+    }
 
     internal static Button Button(string text, EventHandler click, bool primary = false)
     {
@@ -60,6 +70,23 @@ internal static class Ui
         button.ApplyColors();
         button.Click += click;
         return button;
+    }
+
+    internal static Button IconButton(string glyph, string name, ToolTip tips, EventHandler click, bool primary = false)
+    {
+        var button = Button(glyph, click, primary);
+        button.Font = Icons;
+        button.MinimumSize = new Size(40, 34);
+        button.Padding = new Padding(4, 0, 4, 0);
+        SetIcon(button, glyph, name, tips);
+        return button;
+    }
+
+    internal static void SetIcon(Button button, string glyph, string name, ToolTip tips)
+    {
+        button.Text = glyph;
+        button.AccessibleName = name;
+        tips.SetToolTip(button, name);
     }
 
     internal static Label Label(string text, Font? font = null, bool muted = false)

@@ -26,6 +26,19 @@ def button(text, action):
     return control
 
 
+def icon_button(icon, name, action):
+    control = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
+    set_icon(control, icon, name)
+    control.connect("clicked", lambda *_: action())
+    return control
+
+
+def set_icon(control, icon, name):
+    control.set_image(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.BUTTON))
+    control.set_tooltip_text(name)
+    control.get_accessible().set_name(name)
+
+
 def label(text):
     return Gtk.Label(label=text, xalign=0)
 
@@ -456,7 +469,7 @@ class MainWindow(Gtk.ApplicationWindow):
         name = label("")
         name.set_markup("<span size='xx-large' weight='bold'>Kitajimacro</span>")
         header.pack_start(name, True, True, 0)
-        self.toggle = button("有効にする", app.engine.toggle)
+        self.toggle = icon_button("media-playback-start-symbolic", "有効にする", app.engine.toggle)
         self.toggle.get_style_context().add_class("suggested-action")
         header.pack_end(self.toggle, False, False, 0)
         outer.add(header)
@@ -468,11 +481,12 @@ class MainWindow(Gtk.ApplicationWindow):
         for renderer in self.profile_picker.get_cells():
             renderer.set_property("ellipsize", Pango.EllipsizeMode.END)
         self.profile_picker.connect("changed", self.select_profile)
-        self.delete_profile_control = button("プロファイルを削除", self.delete_profile)
+        self.delete_profile_control = icon_button("user-trash-symbolic", "プロファイルを削除", self.delete_profile)
         for control in (label("プロファイル"), self.profile_picker,
-                        button("新規", lambda: self.edit_profile(True)),
-                        button("複製", self.duplicate_profile),
-                        button("名前を変更", lambda: self.edit_profile(False)), self.delete_profile_control):
+                        icon_button("list-add-symbolic", "新しいプロファイル", lambda: self.edit_profile(True)),
+                        icon_button("edit-copy-symbolic", "プロファイルを複製", self.duplicate_profile),
+                        icon_button("document-edit-symbolic", "プロファイルの名前を変更", lambda: self.edit_profile(False)),
+                        self.delete_profile_control):
             profile_row.add(control)
         outer.add(profile_row)
         self.update_profiles()
@@ -481,10 +495,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.layer = combo(((NORMAL, "通常レイヤー"), (SHIFT, "SKレイヤー")), NORMAL)
         self.layer.connect("changed", lambda *_: self.render())
         tool_row.add(self.layer)
-        self.edit_control = button("編集", lambda: self.edit(existing=True))
-        self.delete_control = button("削除", self.remove)
-        for control in (button("＋ 追加", self.edit), self.edit_control, self.delete_control,
-                        button("例を追加", lambda: self.edit(sample=True))):
+        self.edit_control = icon_button("document-edit-symbolic", "割り当てを編集", lambda: self.edit(existing=True))
+        self.delete_control = icon_button("user-trash-symbolic", "割り当てを削除", self.remove)
+        for control in (icon_button("list-add-symbolic", "割り当てを追加", self.edit), self.edit_control,
+                        self.delete_control, icon_button("emoji-objects-symbolic", "例を追加", lambda: self.edit(sample=True))):
             tool_row.add(control)
         self.data, self.view, scroll = table(("割り当て元", "動作", "内容"))
         selection = self.view.get_selection()
@@ -495,12 +509,12 @@ class MainWindow(Gtk.ApplicationWindow):
         outer.pack_start(scroll, True, True, 0)
 
         footer = Gtk.Box(spacing=8)
-        footer.add(button("エクスポート", self.export_file))
-        footer.add(button("インポート", self.import_file))
-        footer.add(button("ショートカット設定", self.edit_shortcuts))
-        self.theme_toggle = button(self.theme_toggle_text(), self.toggle_theme)
+        footer.add(icon_button("document-save-symbolic", "エクスポート", self.export_file))
+        footer.add(icon_button("folder-open-symbolic", "インポート", self.import_file))
+        footer.add(icon_button("input-keyboard-symbolic", "ショートカット設定", self.edit_shortcuts))
+        self.theme_toggle = icon_button(*self.theme_toggle_icon(), self.toggle_theme)
         footer.add(self.theme_toggle)
-        footer.add(button("入力デバイスを再接続", app.connect_devices))
+        footer.add(icon_button("view-refresh-symbolic", "入力デバイスを再接続", app.connect_devices))
         outer.add(footer)
         self.shortcut_summary = label("")
         self.shortcut_summary.set_line_wrap(True)
@@ -579,12 +593,14 @@ class MainWindow(Gtk.ApplicationWindow):
         except (OSError, ValueError) as error:
             show_message(self, str(error))
 
-    def theme_toggle_text(self):
-        return "ライトモード" if self.app.is_dark() else "ダークモード"
+    def theme_toggle_icon(self):
+        if self.app.is_dark():
+            return "weather-clear-symbolic", "ライトモードに切り替え"
+        return "weather-clear-night-symbolic", "ダークモードに切り替え"
 
     def toggle_theme(self):
         self.app.toggle_theme()
-        self.theme_toggle.set_label(self.theme_toggle_text())
+        set_icon(self.theme_toggle, *self.theme_toggle_icon())
 
     def update_shortcut_summary(self):
         shortcuts = self.app.engine.shortcuts
@@ -630,7 +646,10 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def update_state(self):
         enabled = self.app.engine.enabled
-        self.toggle.set_label("停止する" if enabled else "有効にする")
+        if enabled:
+            set_icon(self.toggle, "media-playback-stop-symbolic", "停止する")
+        else:
+            set_icon(self.toggle, "media-playback-start-symbolic", "有効にする")
         layer = "SKレイヤー" if self.app.engine.shift else "通常レイヤー"
         self.state.set_text(f"● 有効  ·  {layer}" if enabled else "○ 停止中")
 
